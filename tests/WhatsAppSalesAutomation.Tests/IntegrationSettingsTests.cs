@@ -169,6 +169,45 @@ public class PlatformIntegrationSettingsTests
             Assert.True(AppSettingCatalog.All.Single(d => d.Key == prefix + ":ApiKey").IsSecret);
         }
     }
+
+    private static IntegrationChannelRequest Msg91(string? key = "msg91-auth-5678", string templateId = "65f1a2b3c4d5e6f7a8b9c0d1", string reminder = "") =>
+        new("Msg91", "", key, "Authorization", "", 15, templateId, reminder);
+
+    [Fact]
+    public async Task Msg91_is_saved_for_the_consent_sms_with_its_template_ids_and_is_live_with_a_key_and_template()
+    {
+        var store = new MemoryStore();
+        var dto = await Service(store).UpdateAsync(new UpdatePlatformIntegrationSettingsRequest(Msg91(reminder: "75f1a2b3c4d5e6f7a8b9c0d2"), Simulator()), null);
+
+        Assert.Equal("Msg91", dto.ConsentSms.Mode);
+        Assert.True(dto.ConsentSms.IsLive);
+        Assert.Equal("65f1a2b3c4d5e6f7a8b9c0d1", dto.ConsentSms.TemplateId);
+        Assert.Equal("75f1a2b3c4d5e6f7a8b9c0d2", dto.ConsentSms.ReminderTemplateId);
+        Assert.Equal("msg91-auth-5678", store.Rows["Integrations:ConsentSms:ApiKey"]);
+        Assert.Equal("65f1a2b3c4d5e6f7a8b9c0d1", store.Rows["Integrations:ConsentSms:TemplateId"]);
+    }
+
+    [Fact]
+    public async Task Msg91_needs_a_key_and_a_template_id_and_is_not_offered_for_the_dnd_check()
+    {
+        var service = Service(new MemoryStore());
+
+        await Assert.ThrowsAsync<ValidationException>(() => service.UpdateAsync(new UpdatePlatformIntegrationSettingsRequest(Msg91(templateId: ""), Simulator()), null));
+        await Assert.ThrowsAsync<ValidationException>(() => service.UpdateAsync(new UpdatePlatformIntegrationSettingsRequest(Msg91(key: null), Simulator()), null));
+        await Assert.ThrowsAsync<ValidationException>(() => service.UpdateAsync(new UpdatePlatformIntegrationSettingsRequest(Msg91(templateId: "bad id!"), Simulator()), null));
+        await Assert.ThrowsAsync<ValidationException>(() => service.UpdateAsync(new UpdatePlatformIntegrationSettingsRequest(Simulator(), Msg91()), null));
+    }
+
+    [Fact]
+    public async Task A_msg91_test_goes_to_the_tester_with_the_flow_address_and_template()
+    {
+        var tester = new FakeTester();
+        await Service(new MemoryStore(), tester).TestConsentSmsAsync(new SendIntegrationTestRequest(Msg91(), "+919876543210"));
+
+        Assert.Equal("Msg91", tester.Sms!.Provider);
+        Assert.Equal(PlatformIntegrationSettingsService.DefaultMsg91FlowUrl, tester.Sms.ApiUrl);
+        Assert.Equal("65f1a2b3c4d5e6f7a8b9c0d1", tester.Sms.TemplateId);
+    }
 }
 
 public class ThirdPartyIntegrationTests
@@ -326,6 +365,67 @@ public class ThirdPartyIntegrationTests
         var viaApi = await provider.VerifyAsync(Guid.NewGuid(), new[] { item });
         Assert.StartsWith("dnd-", viaApi.RequestId);
         Assert.Equal(LeadDiscoveryVerificationStatus.Error, viaApi.Results.Single().Status);   // the stub gave no answer for it
+    }
+
+    private static IntegrationApiSettings Msg91Settings() =>
+        new(PlatformIntegrationSettingsService.DefaultMsg91FlowUrl, "auth-key", "Authorization", "", 5, "Msg91", "tmpl-invite", "tmpl-reminder");
+
+    private static readonly ConsentSmsRequest TemplatedSms = new("+919876543210", "Hi Asha! ...", "key-2",
+        new ConsentSmsVariables("Asha", "Acme Eye Care", "eye care", "https://login.aisaarthi.in/consent/abc"));
+
+    [Fact]
+    public async Task Msg91_gets_the_template_id_and_variables_never_free_text_with_the_auth_key_header()
+    {
+        var handler = new StubHandler { Body = "{\"type\":\"success\",\"message\":\"req-77\"}" };
+
+        var result = await Msg91ConsentSmsClient.SendAsync(new HttpClient(handler), Msg91Settings(), TemplatedSms, NullLogger.Instance);
+
+        Assert.True(result.Accepted);
+        Assert.Equal("req-77", result.ProviderMessageId);
+        Assert.Equal("auth-key", handler.Request!.Headers.GetValues("authkey").Single());
+        Assert.Equal(PlatformIntegrationSettingsService.DefaultMsg91FlowUrl, handler.Request.RequestUri!.ToString());
+        using var sent = System.Text.Json.JsonDocument.Parse(handler.RequestBody!);
+        Assert.Equal("tmpl-invite", sent.RootElement.GetProperty("template_id").GetString());
+        var recipient = sent.RootElement.GetProperty("recipients")[0];
+        Assert.Equal("919876543210", recipient.GetProperty("mobiles").GetString());
+        Assert.Equal("Asha", recipient.GetProperty("name").GetString());
+        Assert.Equal("Acme Eye Care", recipient.GetProperty("business").GetString());
+        Assert.Equal("eye care", recipient.GetProperty("product").GetString());
+        Assert.Equal("https://login.aisaarthi.in/consent/abc", recipient.GetProperty("link").GetString());
+        Assert.DoesNotContain("Hi Asha", handler.RequestBody);
+    }
+
+    [Fact]
+    public async Task A_msg91_reminder_uses_the_reminder_template_and_a_rejection_reads_as_msg91s_reason()
+    {
+        var handler = new StubHandler { Status = HttpStatusCode.BadRequest, Body = "{\"type\":\"error\",\"message\":\"Template not found\"}" };
+
+        var result = await Msg91ConsentSmsClient.SendAsync(new HttpClient(handler), Msg91Settings(), TemplatedSms with { IsReminder = true }, NullLogger.Instance);
+
+        Assert.False(result.Accepted);
+        Assert.False(result.Transient);
+        Assert.Equal("MSG91: Template not found", result.FailureReason);
+        using var sent = System.Text.Json.JsonDocument.Parse(handler.RequestBody!);
+        Assert.Equal("tmpl-reminder", sent.RootElement.GetProperty("template_id").GetString());
+    }
+
+    [Fact]
+    public async Task The_routing_sender_uses_msg91_when_chosen_and_the_simulator_is_marked_as_simulated()
+    {
+        var handler = new StubHandler { Body = "{\"type\":\"success\",\"message\":\"req-1\"}" };
+        var options = new ConsentSmsIntegrationOptions();
+        var sender = new RoutingConsentSmsSender(new FixedSnapshot<ConsentSmsIntegrationOptions>(options),
+            new SimulatedConsentSmsSender(NullLogger<SimulatedConsentSmsSender>.Instance), new StubFactory(handler), NullLogger<RoutingConsentSmsSender>.Instance);
+
+        Assert.True((await sender.SendAsync(TemplatedSms)).Simulated);
+
+        options.Mode = "Msg91";
+        options.ApiKey = "auth-key";
+        options.TemplateId = "tmpl-invite";
+        var live = await sender.SendAsync(TemplatedSms);
+        Assert.True(live.Accepted);
+        Assert.False(live.Simulated);
+        Assert.Equal(PlatformIntegrationSettingsService.DefaultMsg91FlowUrl, handler.Request!.RequestUri!.ToString());
     }
 
     private sealed class FixedSnapshot<T> : IOptionsSnapshot<T> where T : class

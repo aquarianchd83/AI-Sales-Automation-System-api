@@ -43,15 +43,16 @@ public class SimulatedConsentSmsSender : IConsentSmsSender
             _outbox.Add(tenantId, request.ToPhoneE164, request.Body, _clock?.UtcNow ?? DateTime.UtcNow);
 
         if (request.ToPhoneE164.EndsWith("99", StringComparison.Ordinal))
-            return Task.FromResult(new ConsentSmsSendResult(false, null, "The number is unreachable (simulated).", Transient: false));
+            return Task.FromResult(new ConsentSmsSendResult(false, null, "The number is unreachable (simulated).", Transient: false, Simulated: true));
 
         if (request.ToPhoneE164.EndsWith("98", StringComparison.Ordinal))
-            return Task.FromResult(new ConsentSmsSendResult(false, null, "The SMS provider is unavailable (simulated).", Transient: true));
+            return Task.FromResult(new ConsentSmsSendResult(false, null, "The SMS provider is unavailable (simulated).", Transient: true, Simulated: true));
 
         return Task.FromResult(new ConsentSmsSendResult(
             true,
             $"sim-sms-{Guid.NewGuid():N}",
             null,
-            ImmediateReceipt: new ConsentSmsReceipt(ConsentInvitationStatus.Delivered)));
+            ImmediateReceipt: new ConsentSmsReceipt(ConsentInvitationStatus.Delivered),
+            Simulated: true));
     }
 }

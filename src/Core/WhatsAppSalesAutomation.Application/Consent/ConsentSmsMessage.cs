@@ -1,3 +1,4 @@
+using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using System.Text.RegularExpressions;
 
 namespace WhatsAppSalesAutomation.Application.Consent;
@@ -50,6 +51,24 @@ public static class ConsentSmsMessage
     /// <summary>The reminder: the same ask, marked as a reminder, with a fresh link.</summary>
     public static string BuildReminderBody(string? customerFirstName, string businessName, string? productLabel, string link) =>
         "Reminder: " + BuildBody(customerFirstName, businessName, productLabel, link);
+
+    /// <summary>A DLT template variable holds at most 30 characters, so a name sent as a variable is shortened to fit.</summary>
+    public const int MaxTemplateVariableLength = 30;
+
+    /// <summary>
+    /// The same message as <see cref="BuildBody"/>, as template variables, for a provider that keeps the wording itself (MSG91, DLT in India).
+    /// One template covers every tenant, so a missing name or product gets neutral words instead of a different sentence.
+    /// </summary>
+    public static ConsentSmsVariables BuildVariables(string? customerFirstName, string businessName, string? productLabel, string link)
+    {
+        var first = Shorten(customerFirstName, MaxTemplateVariableLength);
+        var product = Shorten(productLabel, MaxTemplateVariableLength);
+        return new ConsentSmsVariables(
+            string.IsNullOrEmpty(first) ? "there" : first,
+            Shorten(businessName, MaxTemplateVariableLength),
+            string.IsNullOrEmpty(product) ? "your needs" : product,
+            link);
+    }
 
     /// <summary>The same note with the secret taken out, for the record: the raw token is never stored.</summary>
     public static string Redact(string body, string token) => body.Replace(token, "[token]", StringComparison.Ordinal);

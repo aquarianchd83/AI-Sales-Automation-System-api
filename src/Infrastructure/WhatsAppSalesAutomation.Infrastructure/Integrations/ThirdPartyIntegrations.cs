@@ -27,11 +27,21 @@ public class IntegrationChannelOptions
 
     public int TimeoutSeconds { get; set; } = PlatformIntegrationSettingsService.DefaultTimeoutSeconds;
 
+    /// <summary>MSG91 only: the consent SMS template id, and the reminder's (empty: the same template).</summary>
+    public string TemplateId { get; set; } = string.Empty;
+
+    public string ReminderTemplateId { get; set; } = string.Empty;
+
     public bool UsesApi => string.Equals(Mode, PlatformIntegrationSettingsService.ApiMode, StringComparison.OrdinalIgnoreCase);
 
+    public bool UsesMsg91 => string.Equals(Mode, PlatformIntegrationSettingsService.Msg91Mode, StringComparison.OrdinalIgnoreCase);
+
     public IntegrationApiSettings ToSettings() =>
-        new(ApiUrl, ApiKey, string.IsNullOrWhiteSpace(ApiKeyHeader) ? PlatformIntegrationSettingsService.DefaultApiKeyHeader : ApiKeyHeader,
-            SenderId, TimeoutSeconds > 0 ? TimeoutSeconds : PlatformIntegrationSettingsService.DefaultTimeoutSeconds);
+        new(UsesMsg91 && string.IsNullOrWhiteSpace(ApiUrl) ? PlatformIntegrationSettingsService.DefaultMsg91FlowUrl : ApiUrl,
+            ApiKey, string.IsNullOrWhiteSpace(ApiKeyHeader) ? PlatformIntegrationSettingsService.DefaultApiKeyHeader : ApiKeyHeader,
+            SenderId, TimeoutSeconds > 0 ? TimeoutSeconds : PlatformIntegrationSettingsService.DefaultTimeoutSeconds,
+            UsesMsg91 ? PlatformIntegrationSettingsService.Msg91Mode : PlatformIntegrationSettingsService.ApiMode,
+            TemplateId?.Trim() ?? string.Empty, ReminderTemplateId?.Trim() ?? string.Empty);
 }
 
 public class ConsentSmsIntegrationOptions : IntegrationChannelOptions
@@ -132,6 +142,65 @@ public static class ThirdPartyConsentSmsClient
 }
 
 /// <summary>
+/// Sends the consent SMS through MSG91's Flow API. In India the wording of a business SMS must be a DLT-registered template, kept at MSG91
+/// under a template id; we send only that id and the variables (name, business, product, link), never free text. The MSG91 template text is
+/// e.g. "Hi ##name##! Would you like to learn how ##business## can help with ##product##? View the details and choose whether to receive
+/// WhatsApp follow-ups: ##link##". Request: POST {url} with the auth key in the "authkey" header and
+/// { template_id, short_url: "0", recipients: [{ mobiles, name, business, product, link }] }. Answer: { type: "success", message: request id }.
+/// </summary>
+public static class Msg91ConsentSmsClient
+{
+    public static async Task<ConsentSmsSendResult> SendAsync(
+        HttpClient http, IntegrationApiSettings settings, ConsentSmsRequest sms, ILogger logger, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(settings.ApiKey) || string.IsNullOrWhiteSpace(settings.TemplateId))
+            return new ConsentSmsSendResult(false, null, "The MSG91 auth key or template id is not set up in the platform's Integrations settings.");
+        if (sms.Variables is not { } vars)
+            return new ConsentSmsSendResult(false, null, "The consent SMS has no template variables to send through MSG91.");
+
+        var templateId = sms.IsReminder && !string.IsNullOrWhiteSpace(settings.ReminderTemplateId) ? settings.ReminderTemplateId : settings.TemplateId;
+        // MSG91 wants the country code and digits only: no +.
+        var mobile = new string(sms.ToPhoneE164.Where(char.IsDigit).ToArray());
+        var url = string.IsNullOrWhiteSpace(settings.ApiUrl) ? PlatformIntegrationSettingsService.DefaultMsg91FlowUrl : settings.ApiUrl;
+
+        try
+        {
+            var payload = new
+            {
+                template_id = templateId,
+                short_url = "0",
+                recipients = new[] { new { mobiles = mobile, name = vars.Name, business = vars.Business, product = vars.Product, link = vars.Link } }
+            };
+            using var request = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+            };
+            request.Headers.TryAddWithoutValidation("authkey", settings.ApiKey);
+            request.Headers.TryAddWithoutValidation("accept", "application/json");
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds > 0 ? settings.TimeoutSeconds : PlatformIntegrationSettingsService.DefaultTimeoutSeconds));
+            using var response = await http.SendAsync(request, timeout.Token);
+            var json = ThirdPartyHttp.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+            var type = ThirdPartyHttp.Read(json, "type");
+            var message = ThirdPartyHttp.Read(json, "message", "error");
+
+            if (response.IsSuccessStatusCode && string.Equals(type, "success", StringComparison.OrdinalIgnoreCase))
+                return new ConsentSmsSendResult(true, message, null);
+
+            var reason = message ?? $"MSG91 returned {(int)response.StatusCode}.";
+            logger.LogWarning("MSG91 rejected a consent SMS ({Status}): {Reason}", (int)response.StatusCode, reason);
+            return new ConsentSmsSendResult(false, null, $"MSG91: {reason}", Transient: ThirdPartyHttp.IsTransient(response.StatusCode));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "MSG91 consent SMS request failed");
+            return new ConsentSmsSendResult(false, null, "MSG91 could not be reached.", Transient: true);
+        }
+    }
+}
+
+/// <summary>
 /// Checks numbers against a third-party DND API. Generic wire contract, matched to a provider in this one class.
 /// Request: POST { requestId, numbers: [{ reference, phone }] }. Response: 2xx with { requestId, results: [{ reference, status,
 /// reasonCode, reason }] }, status being pass, fail or pending. Anything missing from the answer, or a failed call, is an Error for
@@ -221,6 +290,8 @@ public class RoutingConsentSmsSender : IConsentSmsSender
     public Task<ConsentSmsSendResult> SendAsync(ConsentSmsRequest request, CancellationToken cancellationToken = default)
     {
         var options = _options.Value;
+        if (options.UsesMsg91)
+            return Msg91ConsentSmsClient.SendAsync(_http.CreateClient(), options.ToSettings(), request, _logger, cancellationToken);
         return options.UsesApi
             ? ThirdPartyConsentSmsClient.SendAsync(_http.CreateClient(), options.ToSettings(), request, _logger, cancellationToken)
             : _simulator.SendAsync(request, cancellationToken);
@@ -268,9 +339,12 @@ public class IntegrationTester : IIntegrationTester
 
     public async Task<DeliveryTestResultDto> SendConsentSmsAsync(IntegrationApiSettings settings, string toPhoneE164, CancellationToken cancellationToken = default)
     {
-        var result = await ThirdPartyConsentSmsClient.SendAsync(_http.CreateClient(), settings,
-            new ConsentSmsRequest(toPhoneE164, "Test message from your sales platform. If you can read it, the SMS integration works.", $"test-{Guid.NewGuid():N}"),
-            _logger, cancellationToken);
+        var test = new ConsentSmsRequest(toPhoneE164, "Test message from your sales platform. If you can read it, the SMS integration works.", $"test-{Guid.NewGuid():N}",
+            // MSG91 sends its own template, so the test fills it with sample values.
+            new ConsentSmsVariables("there", "AiSaarthi", "your needs", "https://aisaarthi.in"));
+        var result = string.Equals(settings.Provider, PlatformIntegrationSettingsService.Msg91Mode, StringComparison.OrdinalIgnoreCase)
+            ? await Msg91ConsentSmsClient.SendAsync(_http.CreateClient(), settings, test, _logger, cancellationToken)
+            : await ThirdPartyConsentSmsClient.SendAsync(_http.CreateClient(), settings, test, _logger, cancellationToken);
 
         return result.Accepted
             ? new DeliveryTestResultDto(true, $"The SMS provider accepted the test message to {toPhoneE164}" + (result.ProviderMessageId is null ? "." : $" (reference {result.ProviderMessageId})."))

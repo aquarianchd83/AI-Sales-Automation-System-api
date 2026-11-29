@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using WhatsAppSalesAutomation.Application.Messaging;
+using WhatsAppSalesAutomation.Application.Quota;
 using WhatsAppSalesAutomation.Domain.Entities.Campaigns;
 using WhatsAppSalesAutomation.Domain.Entities.Customers;
 using WhatsAppSalesAutomation.Domain.Enums;
@@ -33,6 +34,7 @@ public class ConsentInvitationService : IConsentInvitationService
     private readonly ITenantTimeZoneProvider _tenantTimeZone;
     private readonly ConsentPageOptions _options;
     private readonly ILogger<ConsentInvitationService> _logger;
+    private readonly IQuotaLedgerService? _credits;
 
     public ConsentInvitationService(
         IApplicationDbContext context,
@@ -45,8 +47,10 @@ public class ConsentInvitationService : IConsentInvitationService
         IConsentWhatsAppStarter starter,
         ITenantTimeZoneProvider tenantTimeZone,
         IOptions<ConsentPageOptions> options,
-        ILogger<ConsentInvitationService> logger)
+        ILogger<ConsentInvitationService> logger,
+        IQuotaLedgerService? credits = null)
     {
+        _credits = credits;
         _context = context;
         _sms = sms;
         _dateTime = dateTime;
@@ -309,7 +313,8 @@ public class ConsentInvitationService : IConsentInvitationService
         ConsentSmsSendResult result;
         try
         {
-            result = await _sms.SendAsync(new ConsentSmsRequest(invitation.ToPhoneE164, body, invitation.IdempotencyKey), cancellationToken);
+            var variables = ConsentSmsMessage.BuildVariables(customer.FirstName, readiness.Live.BusinessName, readiness.Live.ProductLabel, link);
+            result = await _sms.SendAsync(new ConsentSmsRequest(invitation.ToPhoneE164, body, invitation.IdempotencyKey, variables), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -341,7 +346,30 @@ public class ConsentInvitationService : IConsentInvitationService
             ApplyReceiptTo(invitation, customer, receipt.Status, now, receipt.Reason);
 
         await _context.SaveChangesAsync(cancellationToken);
+        await ChargeAsync(invitation, result, $"consent-sms:{invitation.Id}:{invitation.AttemptCount}", "Consent SMS", cancellationToken);
         return AttemptResult.Sent;
+    }
+
+    /// <summary>
+    /// Takes the tenant's credits for one SMS the provider accepted (CreditScenario.ConsentSms, priced on the Credit costs screen). The SMS
+    /// has already gone, so this is best effort: a tenant short of credits is not charged and the send stands, and a failure is only logged.
+    /// The simulator sends nothing, so it costs nothing. The key makes a repeat of the same attempt a no-op.
+    /// </summary>
+    private async Task ChargeAsync(ConsentInvitation invitation, ConsentSmsSendResult result, string operationKey, string note, CancellationToken cancellationToken)
+    {
+        if (_credits is null || result.Simulated)
+            return;
+
+        try
+        {
+            await _credits.ConsumeAsync(new ConsumeRequest(
+                invitation.TenantId, QuotaType.Credits, 1m, operationKey, "ConsentInvitation", invitation.Id.ToString(), note,
+                Scenario: CreditScenario.ConsentSms), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not charge credits for consent SMS {OperationKey}", operationKey);
+        }
     }
 
     private void MarkFailed(ConsentInvitation invitation, Customer customer, string reason, bool transient, DateTime now)
@@ -479,7 +507,9 @@ public class ConsentInvitationService : IConsentInvitationService
         try
         {
             // The key carries the reminder number, so the provider never sees it as a repeat of the invitation.
-            result = await _sms.SendAsync(new ConsentSmsRequest(invitation.ToPhoneE164, body, $"{invitation.IdempotencyKey}:reminder:{number}"), cancellationToken);
+            var variables = ConsentSmsMessage.BuildVariables(customer.FirstName, readiness.Live.BusinessName, readiness.Live.ProductLabel, link);
+            result = await _sms.SendAsync(
+                new ConsentSmsRequest(invitation.ToPhoneE164, body, $"{invitation.IdempotencyKey}:reminder:{number}", variables, IsReminder: true), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -506,6 +536,7 @@ public class ConsentInvitationService : IConsentInvitationService
             $"Reminder {number} of {ConsentSmsMessage.MaxReminders} handed to the SMS provider, with a fresh consent link.", now,
             invitation.CampaignId, invitation.ExecutionId, result.ProviderMessageId, invitation.CorrelationId);
         await _context.SaveChangesAsync(cancellationToken);
+        await ChargeAsync(invitation, result, $"consent-sms:{invitation.Id}:reminder:{number}", $"Consent SMS reminder {number}", cancellationToken);
         return true;
     }
 

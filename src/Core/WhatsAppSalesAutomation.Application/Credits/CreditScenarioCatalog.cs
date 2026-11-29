@@ -47,6 +47,9 @@ public static class CreditScenarioCatalog
         new(CreditScenario.ProductKnowledgeAnswering, "Product knowledge: drafting and answering", "Product knowledge",
             "Drafting answers, checking for conflicts and missing information, and answering questions from the sources.",
             QuotaType.Credits, CreditPayer.Tenant, true, 1m, "action"),
+        new(CreditScenario.ConsentSms, "Consent SMS", "Lead discovery",
+            "Each consent SMS (and each reminder) a real SMS provider accepted, inviting a discovered lead to WhatsApp. Nothing is charged while the simulator is selected.",
+            QuotaType.Credits, CreditPayer.Tenant, false, 0.25m, "SMS"),
     };
 
     public static CreditScenarioInfo For(CreditScenario scenario) => All.Single(i => i.Scenario == scenario);

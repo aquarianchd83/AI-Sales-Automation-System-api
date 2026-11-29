@@ -89,6 +89,7 @@ public class ServiceMarginService : IServiceMarginService
     {
         [CreditScenario.ContentStudioGeneration] = ManualPrefix + nameof(ManualServiceCostOptions.ContentStudioGenerationInr),
         [CreditScenario.ContentStudioVideoRender] = ManualPrefix + nameof(ManualServiceCostOptions.ContentStudioVideoRenderInr),
+        [CreditScenario.ConsentSms] = ManualPrefix + nameof(ManualServiceCostOptions.ConsentSmsInr),
     };
 
     public ServiceMarginService(
@@ -118,7 +119,7 @@ public class ServiceMarginService : IServiceMarginService
         foreach (var cost in request.ManualCosts ?? Array.Empty<ServiceMarginManualCostInput>())
         {
             if (!ManualKeys.ContainsKey(cost.Scenario))
-                throw Invalid(nameof(request.ManualCosts), "This cost is worked out for you; only Content Studio costs are typed in.");
+                throw Invalid(nameof(request.ManualCosts), "This cost is worked out for you; only Content Studio and consent SMS costs are typed in.");
             if (cost.CostInr is < 0 or > 1_000_000)
                 throw Invalid(nameof(request.ManualCosts), "A cost cannot be negative.");
         }
@@ -149,6 +150,7 @@ public class ServiceMarginService : IServiceMarginService
     {
         CreditScenario.ContentStudioGeneration => options.ContentStudioGenerationInr,
         CreditScenario.ContentStudioVideoRender => options.ContentStudioVideoRenderInr,
+        CreditScenario.ConsentSms => options.ConsentSmsInr,
         _ => null
     };
 
@@ -269,7 +271,9 @@ public class ServiceMarginService : IServiceMarginService
             Studio(CreditScenario.ContentStudioGeneration),
             Studio(CreditScenario.ContentStudioVideoRender),
             Plain(CreditScenario.ProductKnowledgeReading, reading.Cost, reading.Basis, reading.Samples),
-            Plain(CreditScenario.ProductKnowledgeAnswering, answering.Cost, answering.Basis, answering.Samples)
+            Plain(CreditScenario.ProductKnowledgeAnswering, answering.Cost, answering.Basis, answering.Samples),
+            // What MSG91 charges per SMS is on its invoice, not recorded here, so it is typed in like Content Studio's.
+            Studio(CreditScenario.ConsentSms)
         };
 
         return new ServiceMarginDto(fx, packs, rows, notes);

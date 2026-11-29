@@ -7,4 +7,7 @@ public class ManualServiceCostOptions
     public decimal? ContentStudioGenerationInr { get; set; }
 
     public decimal? ContentStudioVideoRenderInr { get; set; }
+
+    /// <summary>What one consent SMS costs at the SMS provider (MSG91), in rupees.</summary>
+    public decimal? ConsentSmsInr { get; set; }
 }
