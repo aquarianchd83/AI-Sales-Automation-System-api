@@ -1,3 +1,5 @@
+using WhatsAppSalesAutomation.Api.Caching;
+using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WhatsAppSalesAutomation.Application.Reports;
@@ -22,36 +24,53 @@ public class ReportsController : ControllerBase
 {
     private readonly IReportService _reports;
     private readonly IMarketingComparisonService _marketing;
+    private readonly ReadModelCache _cache;
+    private readonly ITenantContext _tenant;
 
-    public ReportsController(IReportService reports, IMarketingComparisonService marketing)
+    /// <summary>
+    /// How long a report answer is kept for the same tenant and the same window. Reports are aggregates over weeks of data, so two
+    /// minutes old is fine and saves re-running them every time someone switches tabs. The marketing comparison is not cached:
+    /// its spend months are typed in on that same screen, and must show at once.
+    /// </summary>
+    public static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(2);
+
+    public ReportsController(IReportService reports, IMarketingComparisonService marketing, ReadModelCache cache, ITenantContext tenant)
     {
         _reports = reports;
         _marketing = marketing;
+        _cache = cache;
+        _tenant = tenant;
     }
+
+    // No tenant means nothing to key the answer on, so it is not stored.
+    private Task<T> Cached<T>(string report, object args, Func<Task<T>> load) =>
+        _tenant.TenantId is { } tenantId
+            ? _cache.GetOrLoadAsync($"report-{report}", tenantId, args, CacheLifetime, refresh: false, load)
+            : load();
 
     /// <summary>Per campaign: delivery, reads, responses and opt-outs. Optionally one campaign.</summary>
     [HttpGet("campaign-performance")]
     public async Task<ActionResult<CampaignPerformanceReportDto>> CampaignPerformance(
         [FromQuery] int days = ReportService.DefaultDays, [FromQuery] Guid? campaignId = null, CancellationToken cancellationToken = default)
-        => Ok(await _reports.GetCampaignPerformanceAsync(days, campaignId, cancellationToken));
+        => Ok(await Cached("campaign-performance", new { days, campaignId }, () => _reports.GetCampaignPerformanceAsync(days, campaignId, cancellationToken)));
 
     /// <summary>Leads created in the window, by where they are now.</summary>
     [HttpGet("lead-funnel")]
     public async Task<ActionResult<LeadFunnelReportDto>> LeadFunnel(
         [FromQuery] int days = ReportService.DefaultDays, CancellationToken cancellationToken = default)
-        => Ok(await _reports.GetLeadFunnelAsync(days, cancellationToken));
+        => Ok(await Cached("lead-funnel", new { days }, () => _reports.GetLeadFunnelAsync(days, cancellationToken)));
 
     /// <summary>Your human sales agents: leads won, handoffs resolved, time to resolve.</summary>
     [HttpGet("agent-performance")]
     public async Task<ActionResult<HumanAgentPerformanceReportDto>> AgentPerformance(
         [FromQuery] int days = ReportService.DefaultDays, CancellationToken cancellationToken = default)
-        => Ok(await _reports.GetAgentPerformanceAsync(days, cancellationToken));
+        => Ok(await Cached("agent-performance", new { days }, () => _reports.GetAgentPerformanceAsync(days, cancellationToken)));
 
     /// <summary>What the AI agent handled: volume, outcomes, confidence, latency and token cost.</summary>
     [HttpGet("ai-performance")]
     public async Task<ActionResult<AiPerformanceReportDto>> AiPerformance(
         [FromQuery] int days = ReportService.DefaultDays, CancellationToken cancellationToken = default)
-        => Ok(await _reports.GetAiPerformanceAsync(days, cancellationToken));
+        => Ok(await Cached("ai-performance", new { days }, () => _reports.GetAiPerformanceAsync(days, cancellationToken)));
 
     /// <summary>
     /// Package sales revenue over the last <c>months</c> calendar months (1-24, default 3): totals against
@@ -60,7 +79,7 @@ public class ReportsController : ControllerBase
     [HttpGet("revenue")]
     public async Task<ActionResult<RevenueReportDto>> Revenue(
         [FromQuery] int months = ReportService.DefaultMonths, CancellationToken cancellationToken = default)
-        => Ok(await _reports.GetRevenueAsync(months, cancellationToken));
+        => Ok(await Cached("revenue", new { months }, () => _reports.GetRevenueAsync(months, cancellationToken)));
 
     /// <summary>
     /// Social media ads against WhatsApp automation over the same <c>months</c> period as <c>revenue</c>: spend, clicks, leads,

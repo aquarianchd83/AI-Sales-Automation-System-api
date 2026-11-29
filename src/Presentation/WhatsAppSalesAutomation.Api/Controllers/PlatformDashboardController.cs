@@ -1,3 +1,4 @@
+using WhatsAppSalesAutomation.Api.Caching;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WhatsAppSalesAutomation.Application.Platform;
@@ -11,14 +12,19 @@ namespace WhatsAppSalesAutomation.Api.Controllers;
 [Authorize(Roles = AppRoles.PlatformSuperAdmin)]
 public class PlatformDashboardController : ControllerBase
 {
-    private readonly IPlatformDashboardService _dashboardService;
+    /// <summary>Cross-tenant aggregates, so kept a minute; the screen's Refresh button passes <c>refresh=true</c> for fresh numbers.</summary>
+    public static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(60);
 
-    public PlatformDashboardController(IPlatformDashboardService dashboardService)
+    private readonly IPlatformDashboardService _dashboardService;
+    private readonly ReadModelCache _cache;
+
+    public PlatformDashboardController(IPlatformDashboardService dashboardService, ReadModelCache cache)
     {
         _dashboardService = dashboardService;
+        _cache = cache;
     }
 
     [HttpGet]
-    public async Task<ActionResult<PlatformDashboardDto>> Get(CancellationToken cancellationToken)
-        => Ok(await _dashboardService.GetAsync(cancellationToken));
+    public async Task<ActionResult<PlatformDashboardDto>> Get([FromQuery] bool refresh = false, CancellationToken cancellationToken = default)
+        => Ok(await _cache.GetOrLoadAsync("platform-dashboard", null, null, CacheLifetime, refresh, () => _dashboardService.GetAsync(cancellationToken)));
 }

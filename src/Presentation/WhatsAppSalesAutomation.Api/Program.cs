@@ -132,6 +132,7 @@ try
     builder.Services.AddRateLimiting(builder.Configuration);
     builder.Services.Configure<SecurityHeaderOptions>(builder.Configuration.GetSection("SecurityHeaders"));
     builder.Services.AddAppHealthChecks();
+    builder.Services.AddSingleton<WhatsAppSalesAutomation.Api.Caching.ReadModelCache>();
 
     var app = builder.Build();
 
