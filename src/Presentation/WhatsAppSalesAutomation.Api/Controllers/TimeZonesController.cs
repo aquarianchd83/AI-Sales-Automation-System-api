@@ -14,6 +14,8 @@ namespace WhatsAppSalesAutomation.Api.Controllers;
 [AllowAnonymous]
 public class TimeZonesController : ControllerBase
 {
+    // A fixed list compiled into the app, the same for everyone: the browser may keep it for a day.
     [HttpGet]
+    [ResponseCache(Duration = 86400, Location = ResponseCacheLocation.Any)]
     public ActionResult<IReadOnlyList<TimeZoneOption>> Get() => Ok(TimeZoneCatalog.All);
 }
