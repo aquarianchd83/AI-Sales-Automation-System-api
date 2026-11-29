@@ -83,9 +83,18 @@ public sealed partial class ConsentFlowTests : IDisposable
 
         _gate = new ConsentPageGate(_db, _notifier, Options.Create(_pageOptions), NullLogger<ConsentPageGate>.Instance);
         var starter = new ConsentWhatsAppStarter(_db, _campaignSend, _clock, Options.Create(_pageOptions), NullLogger<ConsentWhatsAppStarter>.Instance);
+        var credits = DispatchProxy.Create<IQuotaLedgerService, Stub>();
+        ((Stub)(object)credits).Handler = (m, args) =>
+        {
+            if (m.Name != nameof(IQuotaLedgerService.ConsumeAsync))
+                throw new NotImplementedException(m.Name);
+            var request = (ConsumeRequest)args![0]!;
+            _charges.Add(request);
+            return Task.FromResult(new ConsumeResult(request.Units, request.Units, 0m, true, false));
+        };
         _consent = new ConsentInvitationService(
             _db, _sms, _clock, _ambient, config, _campaignSend, _gate, starter, new LocalClock(_clock), Options.Create(_pageOptions),
-            NullLogger<ConsentInvitationService>.Instance);
+            NullLogger<ConsentInvitationService>.Instance, credits);
         _page = new ConsentPageService(_db, _ambient, _clock, starter, NullLogger<ConsentPageService>.Instance);
 
         var notifications = DispatchProxy.Create<INotificationService, Stub>();
@@ -182,6 +191,41 @@ public sealed partial class ConsentFlowTests : IDisposable
             .Select(e => e.EventType).ToList();
 
     // ------------------------------------------------------------------------------------------------ Phase 5: the SMS
+
+    /// <summary>The spends the consent flow asked the wallet for.</summary>
+    private readonly List<ConsumeRequest> _charges = new();
+
+    [Fact]
+    public async Task A_real_provider_send_charges_one_consent_sms_and_carries_the_template_variables()
+    {
+        var result = await InviteAsync();
+
+        Assert.Equal(1, result.Sent);
+        var sms = Assert.Single(_sms.Requests);
+        Assert.NotNull(sms.Variables);
+        Assert.Equal("Sim", sms.Variables!.Name);
+        Assert.Equal("Acme Eye Care", sms.Variables.Business);
+        Assert.Equal("your needs", sms.Variables.Product);
+        Assert.StartsWith("https://app.example.com/consent/", sms.Variables.Link);
+        Assert.False(sms.IsReminder);
+
+        var invitation = await _db.ConsentInvitations.SingleAsync();
+        var charge = Assert.Single(_charges);
+        Assert.Equal(CreditScenario.ConsentSms, charge.Scenario);
+        Assert.Equal(1m, charge.Units);
+        Assert.Equal(_tenant.Id, charge.TenantId);
+        Assert.Equal($"consent-sms:{invitation.Id}:1", charge.OperationKey);
+    }
+
+    [Fact]
+    public async Task A_simulated_send_or_a_rejected_one_charges_nothing()
+    {
+        _sms.Results.Enqueue(new ConsentSmsSendResult(true, "sim-1", null, ImmediateReceipt: new ConsentSmsReceipt(ConsentInvitationStatus.Delivered), Simulated: true));
+
+        await InviteAsync();
+
+        Assert.Empty(_charges);
+    }
 
     [Fact]
     public async Task The_sms_carries_a_secure_link_to_the_tenants_consent_page_and_is_not_consent()

@@ -23,5 +23,8 @@ public enum CreditScenario
     ProductKnowledgeReading = 5,
 
     /// <summary>Product knowledge: drafting, checking and answering questions from the sources.</summary>
-    ProductKnowledgeAnswering = 6
+    ProductKnowledgeAnswering = 6,
+
+    /// <summary>A consent SMS (or its reminder) a real SMS provider accepted. The simulator costs nothing.</summary>
+    ConsentSms = 7
 }

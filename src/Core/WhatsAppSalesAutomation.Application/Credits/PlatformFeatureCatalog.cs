@@ -29,7 +29,7 @@ public static class PlatformFeatureCatalog
         new(PlatformFeature.AiConversations, "AI conversations", "The AI answering your customers in WhatsApp.",
             new[] { CreditScenario.CustomerChatReply }),
         new(PlatformFeature.LeadDiscovery, "Lead discovery", "Finding new leads for your business.",
-            new[] { CreditScenario.LeadDiscovery }),
+            new[] { CreditScenario.LeadDiscovery, CreditScenario.ConsentSms }),
         new(PlatformFeature.ContentStudio, "Content Studio", "AI content generation and video rendering.",
             new[] { CreditScenario.ContentStudioGeneration, CreditScenario.ContentStudioVideoRender }),
         new(PlatformFeature.ProductKnowledge, "Product knowledge", "Reading your sources and drafting product knowledge with AI.",

@@ -214,7 +214,9 @@ public static class AppSettingCatalog
 
         // How the consent SMS and the DND check are handled: the built-in simulator or a third-party API. Kept on the Platform Admin
         // Console's Integrations page (PlatformIntegrationSettingsService) and live only in this table; absent means the simulator.
-        new("Integrations:ConsentSms:Mode", "Integrations", IsSecret: false, Description: "\"Simulator\" or \"Api\" - how the WhatsApp consent SMS is sent.", Options: new[] { "Simulator", "Api" }),
+        new("Integrations:ConsentSms:Mode", "Integrations", IsSecret: false, Description: "\"Simulator\", \"Msg91\" or \"Api\" - how the WhatsApp consent SMS is sent.", Options: new[] { "Simulator", "Msg91", "Api" }),
+        new("Integrations:ConsentSms:TemplateId", "Integrations", IsSecret: false, Description: "MSG91: template id of the consent SMS (DLT-registered, variables name, business, product, link)."),
+        new("Integrations:ConsentSms:ReminderTemplateId", "Integrations", IsSecret: false, Description: "MSG91: template id of the consent SMS reminder (empty uses the consent SMS template)."),
         new("Integrations:ConsentSms:ApiUrl", "Integrations", IsSecret: false, Description: "Consent SMS third-party API address (https)."),
         new("Integrations:ConsentSms:ApiKey", "Integrations", IsSecret: true, Description: "Consent SMS third-party API key."),
         new("Integrations:ConsentSms:ApiKeyHeader", "Integrations", IsSecret: false, Description: "Header the key is sent in (Authorization sends it as a Bearer token)."),

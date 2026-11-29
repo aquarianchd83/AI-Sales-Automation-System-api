@@ -119,7 +119,7 @@ public sealed class ServiceMarginTests : IDisposable
         var dto = await Service().GetAsync();
 
         Assert.Equal(CreditScenarioCatalog.All.Select(i => i.Scenario), dto.Rows.Select(r => r.Scenario));
-        Assert.Equal(7, dto.Rows.Count);
+        Assert.Equal(8, dto.Rows.Count);
         Assert.Equal(1m, Row(dto, CreditScenario.CustomerChatReply).CreditsCharged);
         Assert.Equal("Product knowledge: reading sources", Row(dto, CreditScenario.ProductKnowledgeReading).Title);
         Assert.Equal("action", Row(dto, CreditScenario.ProductKnowledgeAnswering).UnitLabel);
@@ -177,12 +177,12 @@ public sealed class ServiceMarginTests : IDisposable
     }
 
     [Fact]
-    public async Task Only_content_studio_rows_offer_a_cost_to_type()
+    public async Task Only_content_studio_and_consent_sms_rows_offer_a_cost_to_type()
     {
         var dto = await Service().GetAsync();
 
         Assert.Equal(
-            new[] { CreditScenario.ContentStudioGeneration, CreditScenario.ContentStudioVideoRender },
+            new[] { CreditScenario.ContentStudioGeneration, CreditScenario.ContentStudioVideoRender, CreditScenario.ConsentSms },
             dto.Rows.Where(r => r.CostEditable).Select(r => r.Scenario));
         Assert.All(dto.Rows, r => Assert.False(r.CostIsManual));
     }
