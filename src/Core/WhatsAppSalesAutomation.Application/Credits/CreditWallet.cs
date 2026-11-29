@@ -28,9 +28,15 @@ public interface ICreditCostService
 public class CreditCostService : ICreditCostService
 {
     private readonly IApplicationDbContext _context;
-    private Dictionary<CreditScenario, decimal>? _cache;
+    private readonly CreditPriceCache? _shared;
+    private IReadOnlyDictionary<CreditScenario, decimal>? _cache;
 
-    public CreditCostService(IApplicationDbContext context) => _context = context;
+    /// <param name="shared">The process-wide price list (see <see cref="CreditPriceCache"/>); without it, prices are read once per scope as before.</param>
+    public CreditCostService(IApplicationDbContext context, CreditPriceCache? shared = null)
+    {
+        _context = context;
+        _shared = shared;
+    }
 
     public async Task<decimal> GetCreditsPerUnitAsync(CreditScenario scenario, CancellationToken cancellationToken = default) =>
         (await GetAllAsync(cancellationToken))[scenario];
@@ -39,7 +45,10 @@ public class CreditCostService : ICreditCostService
     {
         if (_cache is not null)
             return _cache;
+        if (_shared is not null && _shared.TryGet(out var shared))
+            return _cache = shared;
 
+        var generation = _shared?.Generation ?? 0;
         var rows = await _context.CreditScenarioSettings.AsNoTracking().ToListAsync(cancellationToken);
         _cache = CreditScenarioCatalog.All.ToDictionary(info => info.Scenario, info =>
         {
@@ -48,6 +57,7 @@ public class CreditCostService : ICreditCostService
             var set = info.UnitsConfigurable ? row?.UnitsPerAction : row?.CreditsPerUnit;
             return set ?? info.DefaultUnits;
         });
+        _shared?.Set(_cache, generation);
         return _cache;
     }
 }

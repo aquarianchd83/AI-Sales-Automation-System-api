@@ -15,10 +15,17 @@ namespace WhatsAppSalesAutomation.Infrastructure.Persistence.Interceptors;
 public class FeatureAccessInvalidationInterceptor : SaveChangesInterceptor
 {
     private readonly FeatureAccessCache _cache;
+    private readonly CreditPriceCache? _prices;
     private readonly HashSet<Guid> _tenants = new();
     private bool _all;
+    private bool _pricesChanged;
 
-    public FeatureAccessInvalidationInterceptor(FeatureAccessCache cache) => _cache = cache;
+    /// <param name="prices">Also dropped when a CreditScenarioSetting row (the credit price list) is saved.</param>
+    public FeatureAccessInvalidationInterceptor(FeatureAccessCache cache, CreditPriceCache? prices = null)
+    {
+        _cache = cache;
+        _prices = prices;
+    }
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
@@ -75,6 +82,9 @@ public class FeatureAccessInvalidationInterceptor : SaveChangesInterceptor
                 case Plan or PlanFeature or PlanFeatureTrial:
                     _all = true;
                     break;
+                case CreditScenarioSetting:
+                    _pricesChanged = true;
+                    break;
             }
         }
     }
@@ -87,7 +97,11 @@ public class FeatureAccessInvalidationInterceptor : SaveChangesInterceptor
             foreach (var tenantId in _tenants)
                 _cache.InvalidateTenant(tenantId);
 
+        if (_pricesChanged)
+            _prices?.Invalidate();
+
         _tenants.Clear();
         _all = false;
+        _pricesChanged = false;
     }
 }

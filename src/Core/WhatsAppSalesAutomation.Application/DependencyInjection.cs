@@ -150,6 +150,7 @@ public static class DependencyInjection
         services.AddScoped<ICampaignSendService, CampaignSendService>();
         services.AddScoped<IConversationService, ConversationService>();
         services.AddScoped<IHandoffService, HandoffService>();
+        services.AddScoped<WhatsAppSalesAutomation.Application.Dashboard.IDashboardSummaryService, WhatsAppSalesAutomation.Application.Dashboard.DashboardSummaryService>();
         services.AddScoped<IHandoffSummaryBuilder, HandoffSummaryBuilder>();
         services.AddScoped<IInboundWebhookProcessor, InboundWebhookProcessor>();
         services.AddScoped<ILeadScoringService, LeadScoringService>();
@@ -176,6 +177,7 @@ public static class DependencyInjection
         services.AddScoped<IPlatformWalletService, PlatformWalletService>();
         services.AddScoped<ICreditCostService, CreditCostService>();
         services.AddSingleton<FeatureAccessCache>();
+        services.AddSingleton<CreditPriceCache>();
         services.AddScoped<IFeatureAccessService, FeatureAccessService>();
         services.AddScoped<ICreditWalletService, CreditWalletService>();
         services.AddScoped<ICreditAllocationService, CreditAllocationService>();

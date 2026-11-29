@@ -132,6 +132,7 @@ try
     builder.Services.AddRateLimiting(builder.Configuration);
     builder.Services.Configure<SecurityHeaderOptions>(builder.Configuration.GetSection("SecurityHeaders"));
     builder.Services.AddAppHealthChecks();
+    builder.Services.AddSingleton<WhatsAppSalesAutomation.Api.Caching.ReadModelCache>();
 
     var app = builder.Build();
 
@@ -186,7 +187,10 @@ try
     app.UseStaticFiles(new StaticFileOptions
     {
         FileProvider = new PhysicalFileProvider(mediaFullPath),
-        RequestPath = mediaPublicPath
+        RequestPath = mediaPublicPath,
+        // Every upload is stored under a new GUID name and never rewritten in place (a replacement is a new file), so a URL's bytes never change:
+        // the browser may keep it for a year instead of downloading the same chat/campaign image on every screen it appears on.
+        OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable"
     });
 
     // Serves the small self-contained admin pages under wwwroot (e.g. /admin/knowledge-base.html) -
