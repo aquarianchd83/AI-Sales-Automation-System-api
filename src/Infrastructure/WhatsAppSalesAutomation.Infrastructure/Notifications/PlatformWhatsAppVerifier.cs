@@ -58,7 +58,12 @@ public class PlatformWhatsAppVerifier : IPlatformWhatsAppVerifier
         if (!string.IsNullOrWhiteSpace(number?.DisplayPhoneNumber)
             && WhatsAppSalesAutomation.Application.Common.PhoneNumberNormalizer.TryNormalize("+" + new string(number.DisplayPhoneNumber.Where(char.IsDigit).ToArray()), out var display)
             && Get(stored, PlatformWhatsAppSettingsService.DisplayPhoneNumberKey) != display)
-            await _store.UpsertAsync(new Dictionary<string, string?> { [PlatformWhatsAppSettingsService.DisplayPhoneNumberKey] = display }, null, cancellationToken);
+            await _store.UpsertAsync(new Dictionary<string, string?>
+            {
+                [PlatformWhatsAppSettingsService.DisplayPhoneNumberKey] = display,
+                // Verify checks the active mode's number, so that mode's slot learns it too.
+                [PlatformWhatsAppModes.SlotKey(PlatformWhatsAppModes.ActiveMode(stored), "DisplayPhoneNumber")] = display,
+            }, null, cancellationToken);
 
         var summary = string.IsNullOrWhiteSpace(number?.DisplayPhoneNumber)
             ? "The access token works for the phone number id."

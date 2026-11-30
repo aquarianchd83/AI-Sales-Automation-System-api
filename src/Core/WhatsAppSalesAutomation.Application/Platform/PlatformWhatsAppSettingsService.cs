@@ -19,13 +19,34 @@ public record PlatformWhatsAppSettingsDto(
     bool CanManageTemplates,
     bool HasAppSecret = false,
     string? AppSecretHint = null,
-    string DisplayPhoneNumber = "");
+    string DisplayPhoneNumber = "",
+    string ActiveMode = "test",
+    PlatformWhatsAppSlotDto? Test = null,
+    PlatformWhatsAppSlotDto? Live = null);
+
+/// <summary>One mode's saved number. The access token and app secret only come back as "stored?" plus the last four characters.</summary>
+public record PlatformWhatsAppSlotDto(
+    string Mode,
+    string PhoneNumberId,
+    string WhatsAppBusinessAccountId,
+    string DisplayPhoneNumber,
+    bool HasAccessToken,
+    string? AccessTokenHint,
+    bool HasAppSecret,
+    string? AppSecretHint)
+{
+    /// <summary>Phone number id and access token saved: enough to send from this mode.</summary>
+    public bool IsSaved => PhoneNumberId.Length > 0 && HasAccessToken;
+}
+
+public record SetPlatformWhatsAppActiveModeRequest(string Mode);
 
 /// <param name="AccessToken">null keeps the stored token, "" clears it, anything else replaces it.</param>
 /// <param name="AppSecret">The Meta App Secret of the app the platform number's webhooks come through - what proves a reply on the Tenant
 /// conversations page really came from Meta. Same rules as the token: null keeps it, "" clears it (then WhatsApp:AppSecret is used).</param>
 /// <param name="DisplayPhoneNumber">The number itself, as tenants dial it (+91...) - what the "message us first" link on Tenant conversations opens. null keeps it.
 /// Verify fills it in from Meta.</param>
+/// <param name="Mode">"test" or "live": whose number, token and ids these are. null means the active mode. Only that mode's saved values change.</param>
 public record UpdatePlatformWhatsAppSettingsRequest(
     bool Enabled,
     string PhoneNumberId,
@@ -34,7 +55,8 @@ public record UpdatePlatformWhatsAppSettingsRequest(
     string ApiVersion,
     string ApiBaseUrl,
     string? AppSecret = null,
-    string? DisplayPhoneNumber = null);
+    string? DisplayPhoneNumber = null,
+    string? Mode = null);
 
 public record SendPlatformWhatsAppTestRequest(string To);
 
@@ -46,7 +68,50 @@ public interface IPlatformWhatsAppSettingsService
     Task<PlatformWhatsAppSettingsDto> UpdateAsync(UpdatePlatformWhatsAppSettingsRequest request, Guid? updatedByUserId, CancellationToken cancellationToken = default);
 
     /// <summary>Sends Meta's own sample template ("hello_world") from the SAVED number, to prove the credentials work end to end.</summary>
+    /// <summary>Makes Test or Live the mode the platform sends from. Needs that mode's phone number id and access token saved; changes nothing else.</summary>
+    Task<PlatformWhatsAppSettingsDto> SetActiveModeAsync(string mode, Guid? updatedByUserId, CancellationToken cancellationToken = default);
+
     Task<DeliveryTestResultDto> SendTestAsync(string toPhone, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// The platform keeps a Test number and a Live number side by side (PlatformWhatsApp:Test:* and PlatformWhatsApp:Live:*) and an operator-chosen
+/// active mode. The flat PlatformWhatsApp:* keys that the sender, verifier and webhooks read always hold a COPY of the active mode's values, so
+/// those readers need no change, and saving or switching one mode never touches the other mode's saved values.
+/// <para>Before the two sets existed there was only the flat set. Until the first save moves it into a slot, it is read as the Test slot.</para>
+/// </summary>
+public static class PlatformWhatsAppModes
+{
+    public const string Test = "test";
+    public const string Live = "live";
+    public const string ActiveModeKey = "PlatformWhatsApp:ActiveMode";
+
+    public static readonly string[] Fields = { "PhoneNumberId", "WhatsAppBusinessAccountId", "AccessToken", "AppSecret", "DisplayPhoneNumber" };
+
+    public static string? Normalize(string? mode) =>
+        string.Equals(mode?.Trim(), Test, StringComparison.OrdinalIgnoreCase) ? Test
+        : string.Equals(mode?.Trim(), Live, StringComparison.OrdinalIgnoreCase) ? Live
+        : null;
+
+    public static string SlotKey(string mode, string field) => $"PlatformWhatsApp:{(Normalize(mode) == Live ? "Live" : "Test")}:{field}";
+    public static string FlatKey(string field) => $"PlatformWhatsApp:{field}";
+
+    public static string ActiveMode(IReadOnlyDictionary<string, string?> stored) => Normalize(Get(stored, ActiveModeKey)) ?? Test;
+
+    /// <summary>The saved values of one mode, by field name.</summary>
+    public static Dictionary<string, string> Slot(IReadOnlyDictionary<string, string?> stored, string mode)
+    {
+        var m = Normalize(mode) ?? Test;
+        var slot = Fields.ToDictionary(f => f, f => Get(stored, SlotKey(m, f)));
+        var pinned = Normalize(Get(stored, ActiveModeKey)) is not null;
+        if (!pinned && m == Test && slot.Values.All(v => v.Length == 0))
+            foreach (var f in Fields)
+                slot[f] = Get(stored, FlatKey(f));
+        return slot;
+    }
+
+    public static string Get(IReadOnlyDictionary<string, string?> stored, string key) =>
+        stored.TryGetValue(key, out var value) ? value?.Trim() ?? string.Empty : string.Empty;
 }
 
 /// <summary>
@@ -86,31 +151,78 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
         await _validator.ValidateAndThrowAsync(request, cancellationToken);
 
         var stored = await _store.GetAllAsync(cancellationToken);
-        var token = request.AccessToken is null ? Get(stored, AccessTokenKey) : request.AccessToken.Trim();
+        var active = PlatformWhatsAppModes.ActiveMode(stored);
+        var mode = PlatformWhatsAppModes.Normalize(request.Mode) ?? active;
+
+        var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+
+        // First save since Test and Live were kept apart: move the old single number into the Test slot and pin the active mode. Nothing is lost.
+        if (PlatformWhatsAppModes.Normalize(PlatformWhatsAppModes.Get(stored, PlatformWhatsAppModes.ActiveModeKey)) is null)
+        {
+            values[PlatformWhatsAppModes.ActiveModeKey] = active;
+            foreach (var (field, value) in PlatformWhatsAppModes.Slot(stored, PlatformWhatsAppModes.Test))
+                values[PlatformWhatsAppModes.SlotKey(PlatformWhatsAppModes.Test, field)] = value;
+        }
+
+        // Only the edited mode's slot changes; a secret is only touched when the caller said something about it.
+        var slot = PlatformWhatsAppModes.Slot(stored, mode);
+        slot["PhoneNumberId"] = request.PhoneNumberId.Trim();
+        slot["WhatsAppBusinessAccountId"] = request.WhatsAppBusinessAccountId.Trim();
+        if (request.AccessToken is not null)
+            slot["AccessToken"] = request.AccessToken.Trim();
+        if (request.AppSecret is not null)
+            slot["AppSecret"] = request.AppSecret.Trim();
+        if (request.DisplayPhoneNumber is not null)
+            slot["DisplayPhoneNumber"] = request.DisplayPhoneNumber.Trim();
 
         // Switching the number on without credentials would make every notice fail quietly - refuse it here instead.
-        if (request.Enabled && (request.PhoneNumberId.Trim().Length == 0 || token.Length == 0))
+        var activeSlot = mode == active ? slot : PlatformWhatsAppModes.Slot(stored, active);
+        if (request.Enabled && (activeSlot["PhoneNumberId"].Length == 0 || activeSlot["AccessToken"].Length == 0))
             throw new ValidationException(new[]
             {
                 new FluentValidation.Results.ValidationFailure(nameof(request.Enabled), "Enter the phone number id and the access token before turning the platform WhatsApp number on.")
             });
 
+        foreach (var (field, value) in slot)
+            values[PlatformWhatsAppModes.SlotKey(mode, field)] = value;
+
+        values[EnabledKey] = request.Enabled ? "true" : "false";
+        values[ApiVersionKey] = string.IsNullOrWhiteSpace(request.ApiVersion) ? DefaultApiVersion : request.ApiVersion.Trim();
+        values[ApiBaseUrlKey] = string.IsNullOrWhiteSpace(request.ApiBaseUrl) ? DefaultApiBaseUrl : request.ApiBaseUrl.Trim();
+
+        // The flat keys everything else reads mirror the ACTIVE mode.
+        if (mode == active)
+            foreach (var (field, value) in slot)
+                values[PlatformWhatsAppModes.FlatKey(field)] = value;
+
+        await _store.UpsertAsync(values, updatedByUserId, cancellationToken);
+        return await GetAsync(cancellationToken);
+    }
+
+    public async Task<PlatformWhatsAppSettingsDto> SetActiveModeAsync(string mode, Guid? updatedByUserId, CancellationToken cancellationToken = default)
+    {
+        var target = PlatformWhatsAppModes.Normalize(mode)
+            ?? throw new ValidationException(new[] { new FluentValidation.Results.ValidationFailure("Mode", "Choose Test or Live.") });
+
+        var stored = await _store.GetAllAsync(cancellationToken);
+        var slot = PlatformWhatsAppModes.Slot(stored, target);
+        var label = target == PlatformWhatsAppModes.Live ? "Live" : "Test";
+        if (slot["PhoneNumberId"].Length == 0 || slot["AccessToken"].Length == 0)
+            throw new ValidationException(new[]
+            {
+                new FluentValidation.Results.ValidationFailure("Mode", $"Save the {label} phone number id and access token before switching to {label} mode.")
+            });
+
         var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
-            [EnabledKey] = request.Enabled ? "true" : "false",
-            [PhoneNumberIdKey] = request.PhoneNumberId.Trim(),
-            [BusinessAccountIdKey] = request.WhatsAppBusinessAccountId.Trim(),
-            [ApiVersionKey] = string.IsNullOrWhiteSpace(request.ApiVersion) ? DefaultApiVersion : request.ApiVersion.Trim(),
-            [ApiBaseUrlKey] = string.IsNullOrWhiteSpace(request.ApiBaseUrl) ? DefaultApiBaseUrl : request.ApiBaseUrl.Trim(),
+            [PlatformWhatsAppModes.ActiveModeKey] = target,
         };
-
-        // Only touch the secret when the caller said something about it.
-        if (request.AccessToken is not null)
-            values[AccessTokenKey] = token;
-        if (request.AppSecret is not null)
-            values[AppSecretKey] = request.AppSecret.Trim();
-        if (request.DisplayPhoneNumber is not null)
-            values[DisplayPhoneNumberKey] = request.DisplayPhoneNumber.Trim();
+        // Pin the old single number into the Test slot too, so it is not lost when the flat keys now hold the other mode.
+        if (PlatformWhatsAppModes.Normalize(PlatformWhatsAppModes.Get(stored, PlatformWhatsAppModes.ActiveModeKey)) is null)
+            foreach (var (field, value) in PlatformWhatsAppModes.Slot(stored, PlatformWhatsAppModes.Test))
+                values[PlatformWhatsAppModes.SlotKey(PlatformWhatsAppModes.Test, field)] = value;
+        foreach (var (field, value) in slot)
+            values[PlatformWhatsAppModes.FlatKey(field)] = value;
 
         await _store.UpsertAsync(values, updatedByUserId, cancellationToken);
         return await GetAsync(cancellationToken);
@@ -138,11 +250,22 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
     private static string Get(IReadOnlyDictionary<string, string?> stored, string key) =>
         stored.TryGetValue(key, out var value) ? value?.Trim() ?? string.Empty : string.Empty;
 
+    private static PlatformWhatsAppSlotDto ToSlotDto(IReadOnlyDictionary<string, string?> stored, string mode)
+    {
+        var slot = PlatformWhatsAppModes.Slot(stored, mode);
+        return new PlatformWhatsAppSlotDto(
+            mode, slot["PhoneNumberId"], slot["WhatsAppBusinessAccountId"], slot["DisplayPhoneNumber"],
+            slot["AccessToken"].Length > 0, Mask(slot["AccessToken"]), slot["AppSecret"].Length > 0, Mask(slot["AppSecret"]));
+    }
+
     private static PlatformWhatsAppSettingsDto ToDto(IReadOnlyDictionary<string, string?> stored)
     {
-        var phoneId = Get(stored, PhoneNumberIdKey);
-        var waba = Get(stored, BusinessAccountIdKey);
-        var token = Get(stored, AccessTokenKey);
+        var activeMode = PlatformWhatsAppModes.ActiveMode(stored);
+        // The top-level fields describe the ACTIVE mode - what the platform sends from right now.
+        var active = PlatformWhatsAppModes.Slot(stored, activeMode);
+        var phoneId = active["PhoneNumberId"];
+        var waba = active["WhatsAppBusinessAccountId"];
+        var token = active["AccessToken"];
         // Absent means on: the switch only exists to pause a configured number.
         var enabled = !string.Equals(Get(stored, EnabledKey), "false", StringComparison.OrdinalIgnoreCase);
         var version = Get(stored, ApiVersionKey);
@@ -154,7 +277,8 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
             version.Length > 0 ? version : DefaultApiVersion,
             baseUrl.Length > 0 ? baseUrl : DefaultApiBaseUrl,
             configured, configured && waba.Length > 0,
-            Get(stored, AppSecretKey).Length > 0, Mask(Get(stored, AppSecretKey)), Get(stored, DisplayPhoneNumberKey));
+            active["AppSecret"].Length > 0, Mask(active["AppSecret"]), active["DisplayPhoneNumber"],
+            activeMode, ToSlotDto(stored, PlatformWhatsAppModes.Test), ToSlotDto(stored, PlatformWhatsAppModes.Live));
     }
 
     private static string? Mask(string value) =>
@@ -174,6 +298,8 @@ public class UpdatePlatformWhatsAppSettingsRequestValidator : AbstractValidator<
         RuleFor(x => x.WhatsAppBusinessAccountId).NotNull().Must(v => v is not null && (v.Trim().Length == 0 || Digits.IsMatch(v.Trim())))
             .WithMessage("The WhatsApp Business Account id is the numeric id from Meta's WhatsApp Manager.");
 
+        RuleFor(x => x.Mode).Must(v => string.IsNullOrWhiteSpace(v) || PlatformWhatsAppModes.Normalize(v) is not null)
+            .WithMessage("Choose Test or Live.");
         RuleFor(x => x.AccessToken).MaximumLength(1000);
         RuleFor(x => x.AppSecret).MaximumLength(200);
         RuleFor(x => x.DisplayPhoneNumber).Must(v => string.IsNullOrWhiteSpace(v) || Common.PhoneNumberNormalizer.TryNormalize(v, out _))

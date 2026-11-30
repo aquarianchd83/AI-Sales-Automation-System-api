@@ -39,10 +39,23 @@ public class PlatformWhatsAppSettingsController : ControllerBase
         await _auditService.LogAsync(
             _currentUser.UserId ?? throw new InvalidOperationException("No authenticated user."), _currentUser.Email ?? string.Empty,
             PlatformAuditActions.PlatformWhatsAppSettingsUpdated,
-            details: $"Platform WhatsApp number {(result.IsConfigured ? "on" : "off")} (phone number id {(result.PhoneNumberId.Length == 0 ? "none" : result.PhoneNumberId)}); " +
+            details: $"Platform WhatsApp {(PlatformWhatsAppModes.Normalize(request.Mode) ?? result.ActiveMode)} number {(result.IsConfigured ? "on" : "off")} (phone number id {(result.PhoneNumberId.Length == 0 ? "none" : result.PhoneNumberId)}); " +
                      (request.AccessToken is null ? "access token unchanged" : "access token updated"),
             cancellationToken: cancellationToken);
 
+        return Ok(result);
+    }
+
+    /// <summary>Switches the platform between its Test and Live number. Both saved numbers are left exactly as they are.</summary>
+    [HttpPut("mode")]
+    public async Task<ActionResult<PlatformWhatsAppSettingsDto>> SetActiveMode([FromBody] SetPlatformWhatsAppActiveModeRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _settings.SetActiveModeAsync(request.Mode, _currentUser.UserId, cancellationToken);
+        await _auditService.LogAsync(
+            _currentUser.UserId ?? throw new InvalidOperationException("No authenticated user."), _currentUser.Email ?? string.Empty,
+            PlatformAuditActions.PlatformWhatsAppActiveModeChanged,
+            details: $"Platform WhatsApp switched to {result.ActiveMode} mode (phone number id {result.PhoneNumberId})",
+            cancellationToken: cancellationToken);
         return Ok(result);
     }
 

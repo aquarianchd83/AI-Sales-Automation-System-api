@@ -59,6 +59,7 @@ public static class PlatformAuditActions
     public const string FeaturePublished = "FeaturePublished";
     public const string FeatureUnpublished = "FeatureUnpublished";
     public const string PlatformWhatsAppSettingsUpdated = "PlatformWhatsAppSettingsUpdated";
+    public const string PlatformWhatsAppActiveModeChanged = "PlatformWhatsAppActiveModeChanged";
     public const string WhatsAppProviderChanged = "WhatsAppProviderChanged";
     public const string WhatsAppBridgeSettingsUpdated = "WhatsAppBridgeSettingsUpdated";
     public const string WhatsAppChannelConnectRequested = "WhatsAppChannelConnectRequested";
