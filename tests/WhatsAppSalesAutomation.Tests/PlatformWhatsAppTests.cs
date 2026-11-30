@@ -740,6 +740,69 @@ public sealed class PlatformWhatsAppTests : IDisposable
         Assert.True(paused.HasAccessToken);
     }
 
+    [Fact]
+    public async Task Test_and_live_numbers_are_kept_apart_and_switching_never_changes_either()
+    {
+        var store = new MemoryStore();
+        var service = new PlatformWhatsAppSettingsService(store, new UpdatePlatformWhatsAppSettingsRequestValidator(), _sender);
+
+        await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "111111111", "", "TEST-token-1111", "v19.0", "", Mode: "test"), null);
+        var both = await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "222222222", "", "LIVE-token-2222", "v19.0", "", Mode: "live"), null);
+
+        // Saving Live did not move the platform off Test, and Test is untouched.
+        Assert.Equal("test", both.ActiveMode);
+        Assert.Equal("111111111", both.PhoneNumberId);
+        Assert.Equal("TEST-token-1111", store.Rows[PlatformWhatsAppSettingsService.AccessTokenKey]);
+        Assert.Equal("111111111", both.Test!.PhoneNumberId);
+        Assert.Equal("222222222", both.Live!.PhoneNumberId);
+        Assert.True(both.Live.IsSaved);
+
+        var live = await service.SetActiveModeAsync("live", null);
+        Assert.Equal("live", live.ActiveMode);
+        Assert.Equal("222222222", store.Rows[PlatformWhatsAppSettingsService.PhoneNumberIdKey]);
+        Assert.Equal("LIVE-token-2222", store.Rows[PlatformWhatsAppSettingsService.AccessTokenKey]);
+
+        // Editing Test while Live is active leaves what the platform sends from alone.
+        await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "333333333", "", null, "v19.0", "", Mode: "test"), null);
+        Assert.Equal("222222222", store.Rows[PlatformWhatsAppSettingsService.PhoneNumberIdKey]);
+
+        var back = await service.SetActiveModeAsync("test", null);
+        Assert.Equal("333333333", back.PhoneNumberId);
+        Assert.Equal("TEST-token-1111", store.Rows[PlatformWhatsAppSettingsService.AccessTokenKey]);
+        Assert.Equal("222222222", store.Rows[PlatformWhatsAppModes.SlotKey("live", "PhoneNumberId")]);
+        Assert.Equal("LIVE-token-2222", store.Rows[PlatformWhatsAppModes.SlotKey("live", "AccessToken")]);
+    }
+
+    [Fact]
+    public async Task A_number_saved_before_test_and_live_existed_keeps_working_as_the_test_number()
+    {
+        var store = new MemoryStore();
+        store.Rows[PlatformWhatsAppSettingsService.PhoneNumberIdKey] = "444444444";
+        store.Rows[PlatformWhatsAppSettingsService.AccessTokenKey] = "OLD-token-4444";
+        var service = new PlatformWhatsAppSettingsService(store, new UpdatePlatformWhatsAppSettingsRequestValidator(), _sender);
+
+        var before = await service.GetAsync();
+        Assert.True(before.IsConfigured);
+        Assert.Equal("test", before.ActiveMode);
+        Assert.True(before.Test!.IsSaved);
+        Assert.False(before.Live!.IsSaved);
+
+        // Saving the Live number moves the old one into the Test slot and loses nothing.
+        await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "555555555", "", "LIVE-token-5555", "v19.0", "", Mode: "live"), null);
+        Assert.Equal("444444444", store.Rows[PlatformWhatsAppModes.SlotKey("test", "PhoneNumberId")]);
+        Assert.Equal("OLD-token-4444", store.Rows[PlatformWhatsAppModes.SlotKey("test", "AccessToken")]);
+        Assert.Equal("444444444", store.Rows[PlatformWhatsAppSettingsService.PhoneNumberIdKey]);
+    }
+
+    [Fact]
+    public async Task Switching_to_a_mode_with_no_saved_number_is_refused()
+    {
+        var service = new PlatformWhatsAppSettingsService(new MemoryStore(), new UpdatePlatformWhatsAppSettingsRequestValidator(), _sender);
+        await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "111111111", "", "TEST-token-1111", "v19.0", ""), null);
+
+        await Assert.ThrowsAsync<ValidationException>(() => service.SetActiveModeAsync("live", null));
+    }
+
     [Theory]
     [InlineData(true, "", "", null)]
     [InlineData(true, "123456789012345", "", "")]
