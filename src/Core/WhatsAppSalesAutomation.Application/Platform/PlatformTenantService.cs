@@ -433,6 +433,30 @@ public class PlatformTenantService : IPlatformTenantService
         return new TenantNotificationEmailDto(tenant.BillingAlertEmail, ownerEmail);
     }
 
+    public async Task<TenantProfileDto> UpdateNameAsync(
+        Guid tenantId, UpdateTenantNameRequest request, Guid actorUserId, string actorEmail, CancellationToken cancellationToken = default)
+    {
+        var name = request.Name?.Trim() ?? string.Empty;
+        if (name.Length == 0)
+            throw new FluentValidation.ValidationException(new[] { new FluentValidation.Results.ValidationFailure(nameof(request.Name), "Enter the tenant's name.") });
+        if (name.Length > TenantProfileLimits.CompanyName)
+            throw new FluentValidation.ValidationException(new[] { new FluentValidation.Results.ValidationFailure(nameof(request.Name), $"Keep the name under {TenantProfileLimits.CompanyName} characters.") });
+
+        var tenant = await GetTenantOrThrowAsync(tenantId, cancellationToken);
+        var previous = tenant.Name;
+        if (previous == name)
+            return TenantProfileDto.From(tenant);
+
+        tenant.Name = name;
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditService.LogAsync(
+            actorUserId, actorEmail, PlatformAuditActions.TenantRenamed, tenantId,
+            details: $"Name '{previous}' -> '{name}'", cancellationToken: cancellationToken);
+
+        return TenantProfileDto.From(tenant);
+    }
+
     public async Task<TenantProfileDto> UpdateCountryAsync(
         Guid tenantId, UpdateTenantCountryRequest request, Guid actorUserId, string actorEmail, CancellationToken cancellationToken = default)
     {

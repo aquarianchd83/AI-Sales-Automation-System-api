@@ -63,4 +63,8 @@ public interface IPlatformTenantService
     Task<TenantNotificationEmailDto> UpdateNotificationEmailAsync(Guid tenantId, UpdateTenantNotificationEmailRequest request, Guid actorUserId, string actorEmail, CancellationToken cancellationToken = default);
 
     Task<TenantProfileDto> UpdateCountryAsync(Guid tenantId, UpdateTenantCountryRequest request, Guid actorUserId, string actorEmail, CancellationToken cancellationToken = default);
+
+    /// <summary>Renames a tenant (its display name, the same <c>Tenant.Name</c> column the tenant's own Admin edits as
+    /// "Company name" in Business profile). The slug is left as it is. Audited.</summary>
+    Task<TenantProfileDto> UpdateNameAsync(Guid tenantId, UpdateTenantNameRequest request, Guid actorUserId, string actorEmail, CancellationToken cancellationToken = default);
 }

@@ -70,6 +70,9 @@ public record ImpersonationSessionDto(
 /// <summary>The address a tenant's notices (quota, billing, bookings...) are emailed to. Empty clears it, so they go to the owner's address again.</summary>
 public record UpdateTenantNotificationEmailRequest(string? Email);
 
+/// <summary>Body of PUT platform/tenants/{id}/name. Only the display name changes: the slug stays as it is.</summary>
+public record UpdateTenantNameRequest(string Name);
+
 /// <summary>Where a tenant's notices go now: <paramref name="BillingAlertEmail"/> when one is set, otherwise the owner's address (<paramref name="OwnerEmail"/>).</summary>
 public record TenantNotificationEmailDto(string? BillingAlertEmail, string? OwnerEmail);
 
