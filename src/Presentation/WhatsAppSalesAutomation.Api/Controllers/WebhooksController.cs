@@ -81,7 +81,10 @@ public class WebhooksController : ControllerBase
         [FromQuery(Name = "hub.verify_token")] string? verifyToken,
         [FromQuery(Name = "hub.challenge")] string? challenge)
     {
-        if (mode != "subscribe" || string.IsNullOrEmpty(_settings.WebhookVerifyToken) || verifyToken != _settings.WebhookVerifyToken)
+        // Meta calls one URL for both the Test and the Live app, so the handshake accepts either app's verify token (and the active copy in WhatsApp:WebhookVerifyToken).
+        var accepted = new[] { _settings.WebhookVerifyToken, _settings.Test.WebhookVerifyToken, _settings.Live.WebhookVerifyToken }
+            .Where(t => !string.IsNullOrEmpty(t)).ToArray();
+        if (mode != "subscribe" || string.IsNullOrEmpty(verifyToken) || !accepted.Contains(verifyToken))
         {
             _logger.LogWarning("Rejected WhatsApp webhook verification attempt (mode={Mode})", mode);
             return Forbid();
@@ -114,8 +117,11 @@ public class WebhooksController : ControllerBase
 
         // The PLATFORM's own number (the one tenant notices and the Tenant conversations page use) is no tenant's: its deliveries are
         // replies from tenants to the platform admin, recorded on that page.
-        var platformPhoneId = _platformOptions.Value.PhoneNumberId?.Trim();
-        if (!string.IsNullOrEmpty(platformPhoneId) && parsed.PhoneNumberId == platformPhoneId)
+        // Either mode's number counts: a delivery to the Live number is still the platform's even while Test is the one in use.
+        var platform = _platformOptions.Value;
+        var platformPhoneIds = new[] { platform.PhoneNumberId, platform.Test.PhoneNumberId, platform.Live.PhoneNumberId }
+            .Select(id => id?.Trim()).Where(id => !string.IsNullOrEmpty(id));
+        if (platformPhoneIds.Contains(parsed.PhoneNumberId))
             return await ReceivePlatformAsync(rawBody, parsed, cancellationToken);
 
         var lookup = await _tenantConfigProvider.GetByPhoneNumberIdAsync(parsed.PhoneNumberId, cancellationToken);
@@ -154,17 +160,23 @@ public class WebhooksController : ControllerBase
     /// the platform Meta App's WhatsApp:AppSecret). Recorded inline - it is a handful of rows, and the page shows it the moment it lands.</summary>
     private async Task<IActionResult> ReceivePlatformAsync(string rawBody, WhatsAppWebhookParseResult parsed, CancellationToken cancellationToken)
     {
-        var secret = _platformOptions.Value.AppSecret?.Trim();
-        if (string.IsNullOrEmpty(secret))
-            secret = _settings.AppSecret?.Trim();
-        if (string.IsNullOrEmpty(secret))
+        // Any of the platform's Meta app secrets may have signed this: the active one, and the other mode's (one webhook URL serves both apps).
+        var platform = _platformOptions.Value;
+        var secrets = new[]
+            {
+                platform.AppSecret, _settings.AppSecret,
+                platform.Test.AppSecret, platform.Live.AppSecret, _settings.Test.AppSecret, _settings.Live.AppSecret,
+            }
+            .Select(x => x?.Trim()).Where(x => !string.IsNullOrEmpty(x)).Distinct().ToArray();
+        if (secrets.Length == 0)
         {
-            _logger.LogWarning("Rejected WhatsApp webhook POST for the platform number: no App Secret is set (PlatformWhatsApp:AppSecret or WhatsApp:AppSecret)");
+            _logger.LogWarning("Rejected WhatsApp webhook POST for the platform number: no App Secret is set (PlatformWhatsApp or WhatsApp app secrets)");
             return Unauthorized();
         }
 
         var signatureHeader = Request.Headers["X-Hub-Signature-256"].FirstOrDefault();
-        if (!_signatureValidator.IsValid(Encoding.UTF8.GetBytes(rawBody), signatureHeader, secret))
+        var bodyBytes = Encoding.UTF8.GetBytes(rawBody);
+        if (!secrets.Any(secret => _signatureValidator.IsValid(bodyBytes, signatureHeader, secret!)))
         {
             _logger.LogWarning("Rejected WhatsApp webhook POST: signature verification failed for the platform number");
             return Unauthorized();

@@ -795,6 +795,84 @@ public sealed class PlatformWhatsAppTests : IDisposable
     }
 
     [Fact]
+    public async Task Test_and_live_meta_apps_are_kept_apart_and_the_flat_app_follows_the_active_mode()
+    {
+        var store = new MemoryStore();
+        var service = new PlatformWhatsAppSettingsService(store, new UpdatePlatformWhatsAppSettingsRequestValidator(), _sender);
+
+        await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(
+            true, "111111111", "", "TEST-token-1111", "v19.0", "", Mode: "test",
+            MetaAppId: "1000001", MetaAppSecret: "test-app-secret", EmbeddedSignupConfigId: "5000001", WebhookVerifyToken: "test-verify"), null);
+        var both = await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(
+            true, "222222222", "", "LIVE-token-2222", "v19.0", "", Mode: "live",
+            MetaAppId: "2000002", MetaAppSecret: "live-app-secret", EmbeddedSignupConfigId: "5000002", WebhookVerifyToken: "live-verify"), null);
+
+        // Saving Live changes only the Live app; the app everything reads still follows Test.
+        Assert.Equal("1000001", store.Rows["WhatsApp:AppId"]);
+        Assert.Equal("test-app-secret", store.Rows["WhatsApp:AppSecret"]);
+        Assert.Equal("test-verify", store.Rows["WhatsApp:WebhookVerifyToken"]);
+        Assert.Equal("5000001", store.Rows["WhatsApp:EmbeddedSignupConfigId"]);
+        Assert.Equal("1000001", both.Test!.MetaAppId);
+        Assert.Equal("2000002", both.Live!.MetaAppId);
+        Assert.True(both.Test.IsMetaAppSaved);
+        Assert.True(both.Live.IsMetaAppSaved);
+        Assert.Equal("••••cret", both.Live.MetaAppSecretHint);
+
+        // Switching to Live moves the flat app to the Live app without touching either saved app.
+        await service.SetActiveModeAsync("live", null);
+        Assert.Equal("2000002", store.Rows["WhatsApp:AppId"]);
+        Assert.Equal("live-app-secret", store.Rows["WhatsApp:AppSecret"]);
+        Assert.Equal("live-verify", store.Rows["WhatsApp:WebhookVerifyToken"]);
+        Assert.Equal("1000001", store.Rows["WhatsApp:Test:AppId"]);
+        Assert.Equal("test-app-secret", store.Rows["WhatsApp:Test:AppSecret"]);
+
+        // A blank secret keeps the saved one; an empty string clears only that mode's.
+        var kept = await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "111111111", "", null, "v19.0", "", Mode: "test", MetaAppId: "1000009"), null);
+        Assert.Equal("test-app-secret", store.Rows["WhatsApp:Test:AppSecret"]);
+        Assert.Equal("1000009", kept.Test!.MetaAppId);
+        Assert.Equal("2000002", store.Rows["WhatsApp:AppId"]);
+        await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "111111111", "", null, "v19.0", "", Mode: "test", MetaAppSecret: ""), null);
+        Assert.Equal("", store.Rows["WhatsApp:Test:AppSecret"]);
+        Assert.Equal("live-app-secret", store.Rows["WhatsApp:Live:AppSecret"]);
+    }
+
+    [Fact]
+    public async Task A_meta_app_saved_before_the_split_keeps_working_as_the_test_app()
+    {
+        var store = new MemoryStore();
+        store.Rows["WhatsApp:AppId"] = "3000003";
+        store.Rows["WhatsApp:AppSecret"] = "old-app-secret";
+        store.Rows["WhatsApp:EmbeddedSignupConfigId"] = "7000003";
+        store.Rows["WhatsApp:WebhookVerifyToken"] = "old-verify";
+        var service = new PlatformWhatsAppSettingsService(store, new UpdatePlatformWhatsAppSettingsRequestValidator(), _sender);
+
+        var before = await service.GetAsync();
+        Assert.True(before.Test!.IsMetaAppSaved);
+        Assert.Equal("3000003", before.Test.MetaAppId);
+        Assert.True(before.Test.HasWebhookVerifyToken);
+        Assert.False(before.Live!.IsMetaAppSaved);
+
+        // Saving the Live app moves the old one into the Test slot first, so nothing is lost.
+        await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(
+            false, "", "", null, "v19.0", "", Mode: "live", MetaAppId: "4000004", MetaAppSecret: "live-app-secret", EmbeddedSignupConfigId: "8000004"), null);
+        Assert.Equal("3000003", store.Rows["WhatsApp:Test:AppId"]);
+        Assert.Equal("old-app-secret", store.Rows["WhatsApp:Test:AppSecret"]);
+        Assert.Equal("old-verify", store.Rows["WhatsApp:Test:WebhookVerifyToken"]);
+        Assert.Equal("3000003", store.Rows["WhatsApp:AppId"]);
+    }
+
+    [Theory]
+    [InlineData("not-a-number", null)]
+    [InlineData(null, "abc")]
+    public async Task A_meta_app_id_or_config_id_that_cannot_be_right_is_refused(string? appId, string? configId)
+    {
+        var service = new PlatformWhatsAppSettingsService(new MemoryStore(), new UpdatePlatformWhatsAppSettingsRequestValidator(), _sender);
+
+        await Assert.ThrowsAsync<ValidationException>(() => service.UpdateAsync(
+            new UpdatePlatformWhatsAppSettingsRequest(false, "", "", null, "v19.0", "", MetaAppId: appId, EmbeddedSignupConfigId: configId), null));
+    }
+
+    [Fact]
     public async Task Switching_to_a_mode_with_no_saved_number_is_refused()
     {
         var service = new PlatformWhatsAppSettingsService(new MemoryStore(), new UpdatePlatformWhatsAppSettingsRequestValidator(), _sender);

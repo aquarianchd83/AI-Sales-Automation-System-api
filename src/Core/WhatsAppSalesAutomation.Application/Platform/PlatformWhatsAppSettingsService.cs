@@ -22,7 +22,8 @@ public record PlatformWhatsAppSettingsDto(
     string DisplayPhoneNumber = "",
     string ActiveMode = "test",
     PlatformWhatsAppSlotDto? Test = null,
-    PlatformWhatsAppSlotDto? Live = null);
+    PlatformWhatsAppSlotDto? Live = null,
+    bool EmbeddedSignupEnabled = true);
 
 /// <summary>One mode's saved number. The access token and app secret only come back as "stored?" plus the last four characters.</summary>
 public record PlatformWhatsAppSlotDto(
@@ -33,10 +34,19 @@ public record PlatformWhatsAppSlotDto(
     bool HasAccessToken,
     string? AccessTokenHint,
     bool HasAppSecret,
-    string? AppSecretHint)
+    string? AppSecretHint,
+    string MetaAppId = "",
+    bool HasMetaAppSecret = false,
+    string? MetaAppSecretHint = null,
+    string EmbeddedSignupConfigId = "",
+    bool HasWebhookVerifyToken = false,
+    string? WebhookVerifyTokenHint = null)
 {
     /// <summary>Phone number id and access token saved: enough to send from this mode.</summary>
     public bool IsSaved => PhoneNumberId.Length > 0 && HasAccessToken;
+
+    /// <summary>App id, app secret and Embedded Signup config id saved: enough for tenants to use "Connect with Meta" through this mode's app.</summary>
+    public bool IsMetaAppSaved => MetaAppId.Length > 0 && HasMetaAppSecret && EmbeddedSignupConfigId.Length > 0;
 }
 
 public record SetPlatformWhatsAppActiveModeRequest(string Mode);
@@ -47,6 +57,8 @@ public record SetPlatformWhatsAppActiveModeRequest(string Mode);
 /// <param name="DisplayPhoneNumber">The number itself, as tenants dial it (+91...) - what the "message us first" link on Tenant conversations opens. null keeps it.
 /// Verify fills it in from Meta.</param>
 /// <param name="Mode">"test" or "live": whose number, token and ids these are. null means the active mode. Only that mode's saved values change.</param>
+/// <param name="MetaAppId">That mode's Meta app: App id, App secret, Embedded Signup config id and webhook verify token. null keeps the saved value; for the
+/// two secrets "" clears it. Only that mode's app changes. <c>EmbeddedSignupEnabled</c> is the one "Connect with Meta" switch for both modes (null keeps it).</param>
 public record UpdatePlatformWhatsAppSettingsRequest(
     bool Enabled,
     string PhoneNumberId,
@@ -56,7 +68,12 @@ public record UpdatePlatformWhatsAppSettingsRequest(
     string ApiBaseUrl,
     string? AppSecret = null,
     string? DisplayPhoneNumber = null,
-    string? Mode = null);
+    string? Mode = null,
+    string? MetaAppId = null,
+    string? MetaAppSecret = null,
+    string? EmbeddedSignupConfigId = null,
+    string? WebhookVerifyToken = null,
+    bool? EmbeddedSignupEnabled = null);
 
 public record SendPlatformWhatsAppTestRequest(string To);
 
@@ -96,6 +113,30 @@ public static class PlatformWhatsAppModes
     public static string SlotKey(string mode, string field) => $"PlatformWhatsApp:{(Normalize(mode) == Live ? "Live" : "Test")}:{field}";
     public static string FlatKey(string field) => $"PlatformWhatsApp:{field}";
 
+    /// <summary>The Meta app of one mode (WhatsApp:Test:* / WhatsApp:Live:*). The flat WhatsApp:* keys copy the active mode's app.</summary>
+    public static readonly string[] MetaAppFields = { "AppId", "AppSecret", "EmbeddedSignupConfigId", "WebhookVerifyToken" };
+
+    /// <summary>Set once the Meta app has been split into Test and Live. Before that, the flat WhatsApp:* values are the Test app.</summary>
+    public const string MetaAppsSplitKey = "WhatsApp:MetaAppsSplit";
+
+    public static string MetaSlotKey(string mode, string field) => $"WhatsApp:{(Normalize(mode) == Live ? "Live" : "Test")}:{field}";
+    public static string MetaFlatKey(string field) => $"WhatsApp:{field}";
+
+    /// <summary>The saved Meta app of one mode, by field name. Until the split happens the old single app is read as the Test app.</summary>
+    public static Dictionary<string, string> MetaSlot(IReadOnlyDictionary<string, string?> stored, string mode)
+    {
+        var m = Normalize(mode) ?? Test;
+        var slot = MetaAppFields.ToDictionary(f => f, f => Get(stored, MetaSlotKey(m, f)));
+        var split = string.Equals(Get(stored, MetaAppsSplitKey), "true", StringComparison.OrdinalIgnoreCase);
+        if (!split && m == Test && slot.Values.All(v => v.Length == 0))
+            foreach (var f in MetaAppFields)
+                slot[f] = Get(stored, MetaFlatKey(f));
+        return slot;
+    }
+
+    public static bool MetaAppsSplit(IReadOnlyDictionary<string, string?> stored) =>
+        string.Equals(Get(stored, MetaAppsSplitKey), "true", StringComparison.OrdinalIgnoreCase);
+
     public static string ActiveMode(IReadOnlyDictionary<string, string?> stored) => Normalize(Get(stored, ActiveModeKey)) ?? Test;
 
     /// <summary>The saved values of one mode, by field name.</summary>
@@ -126,6 +167,7 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
     public const string AccessTokenKey = "PlatformWhatsApp:AccessToken";
     public const string AppSecretKey = "PlatformWhatsApp:AppSecret";
     public const string DisplayPhoneNumberKey = "PlatformWhatsApp:DisplayPhoneNumber";
+    public const string EmbeddedSignupEnabledKey = "WhatsApp:EmbeddedSignupEnabled";
     public const string ApiVersionKey = "PlatformWhatsApp:ApiVersion";
     public const string ApiBaseUrlKey = "PlatformWhatsApp:ApiBaseUrl";
 
@@ -186,6 +228,25 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
         foreach (var (field, value) in slot)
             values[PlatformWhatsAppModes.SlotKey(mode, field)] = value;
 
+        // The Meta app of the edited mode. The first time anything touches it, the old single app is moved into the Test slot so nothing is lost.
+        var metaSlot = PlatformWhatsAppModes.MetaSlot(stored, mode);
+        if (request.MetaAppId is not null)
+            metaSlot["AppId"] = request.MetaAppId.Trim();
+        if (request.MetaAppSecret is not null)
+            metaSlot["AppSecret"] = request.MetaAppSecret.Trim();
+        if (request.EmbeddedSignupConfigId is not null)
+            metaSlot["EmbeddedSignupConfigId"] = request.EmbeddedSignupConfigId.Trim();
+        if (request.WebhookVerifyToken is not null)
+            metaSlot["WebhookVerifyToken"] = request.WebhookVerifyToken.Trim();
+        PinMetaApps(stored, values);
+        foreach (var (field, value) in metaSlot)
+            values[PlatformWhatsAppModes.MetaSlotKey(mode, field)] = value;
+        if (mode == active)
+            foreach (var (field, value) in metaSlot)
+                values[PlatformWhatsAppModes.MetaFlatKey(field)] = value;
+        if (request.EmbeddedSignupEnabled is not null)
+            values[EmbeddedSignupEnabledKey] = request.EmbeddedSignupEnabled.Value ? "true" : "false";
+
         values[EnabledKey] = request.Enabled ? "true" : "false";
         values[ApiVersionKey] = string.IsNullOrWhiteSpace(request.ApiVersion) ? DefaultApiVersion : request.ApiVersion.Trim();
         values[ApiBaseUrlKey] = string.IsNullOrWhiteSpace(request.ApiBaseUrl) ? DefaultApiBaseUrl : request.ApiBaseUrl.Trim();
@@ -224,8 +285,23 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
         foreach (var (field, value) in slot)
             values[PlatformWhatsAppModes.FlatKey(field)] = value;
 
+        // The Meta app follows the mode too: pin the old single app as Test first, then copy the chosen mode's app into the flat keys.
+        PinMetaApps(stored, values);
+        foreach (var (field, value) in PlatformWhatsAppModes.MetaSlot(stored, target))
+            values[PlatformWhatsAppModes.MetaFlatKey(field)] = value;
+
         await _store.UpsertAsync(values, updatedByUserId, cancellationToken);
         return await GetAsync(cancellationToken);
+    }
+
+    /// <summary>The first time the Meta app is saved or switched, copies the old single app (the flat WhatsApp:* keys) into the Test slot and marks the split done.</summary>
+    private static void PinMetaApps(IReadOnlyDictionary<string, string?> stored, Dictionary<string, string?> values)
+    {
+        if (PlatformWhatsAppModes.MetaAppsSplit(stored))
+            return;
+        values[PlatformWhatsAppModes.MetaAppsSplitKey] = "true";
+        foreach (var (field, value) in PlatformWhatsAppModes.MetaSlot(stored, PlatformWhatsAppModes.Test))
+            values[PlatformWhatsAppModes.MetaSlotKey(PlatformWhatsAppModes.Test, field)] = value;
     }
 
     public async Task<DeliveryTestResultDto> SendTestAsync(string toPhone, CancellationToken cancellationToken = default)
@@ -253,9 +329,12 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
     private static PlatformWhatsAppSlotDto ToSlotDto(IReadOnlyDictionary<string, string?> stored, string mode)
     {
         var slot = PlatformWhatsAppModes.Slot(stored, mode);
+        var meta = PlatformWhatsAppModes.MetaSlot(stored, mode);
         return new PlatformWhatsAppSlotDto(
             mode, slot["PhoneNumberId"], slot["WhatsAppBusinessAccountId"], slot["DisplayPhoneNumber"],
-            slot["AccessToken"].Length > 0, Mask(slot["AccessToken"]), slot["AppSecret"].Length > 0, Mask(slot["AppSecret"]));
+            slot["AccessToken"].Length > 0, Mask(slot["AccessToken"]), slot["AppSecret"].Length > 0, Mask(slot["AppSecret"]),
+            meta["AppId"], meta["AppSecret"].Length > 0, Mask(meta["AppSecret"]), meta["EmbeddedSignupConfigId"],
+            meta["WebhookVerifyToken"].Length > 0, Mask(meta["WebhookVerifyToken"]));
     }
 
     private static PlatformWhatsAppSettingsDto ToDto(IReadOnlyDictionary<string, string?> stored)
@@ -278,7 +357,8 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
             baseUrl.Length > 0 ? baseUrl : DefaultApiBaseUrl,
             configured, configured && waba.Length > 0,
             active["AppSecret"].Length > 0, Mask(active["AppSecret"]), active["DisplayPhoneNumber"],
-            activeMode, ToSlotDto(stored, PlatformWhatsAppModes.Test), ToSlotDto(stored, PlatformWhatsAppModes.Live));
+            activeMode, ToSlotDto(stored, PlatformWhatsAppModes.Test), ToSlotDto(stored, PlatformWhatsAppModes.Live),
+            !string.Equals(Get(stored, EmbeddedSignupEnabledKey), "false", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string? Mask(string value) =>
@@ -302,6 +382,12 @@ public class UpdatePlatformWhatsAppSettingsRequestValidator : AbstractValidator<
             .WithMessage("Choose Test or Live.");
         RuleFor(x => x.AccessToken).MaximumLength(1000);
         RuleFor(x => x.AppSecret).MaximumLength(200);
+        RuleFor(x => x.MetaAppId).Must(v => v is null || v.Trim().Length == 0 || Digits.IsMatch(v.Trim()))
+            .WithMessage("The App id is the numeric id shown at the top of your app's dashboard on Meta.");
+        RuleFor(x => x.EmbeddedSignupConfigId).Must(v => v is null || v.Trim().Length == 0 || Digits.IsMatch(v.Trim()))
+            .WithMessage("The Embedded Signup config id is the numeric id of the configuration you created in your Meta app.");
+        RuleFor(x => x.MetaAppSecret).MaximumLength(200);
+        RuleFor(x => x.WebhookVerifyToken).MaximumLength(200);
         RuleFor(x => x.DisplayPhoneNumber).Must(v => string.IsNullOrWhiteSpace(v) || Common.PhoneNumberNormalizer.TryNormalize(v, out _))
             .WithMessage("Enter the platform's WhatsApp number with the country code, for example +919876543210.");
 
