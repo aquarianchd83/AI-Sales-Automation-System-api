@@ -291,6 +291,18 @@ public sealed class CampaignSendQuotaTests : IDisposable
     }
 
     [Fact]
+    public async Task Forcing_the_next_step_with_no_credits_says_why_in_plain_words()
+    {
+        Seed(TemplateCategory.Marketing, customers: 1);
+
+        var result = await _sender.ForceNextStepAsync(_campaign.Id, null);
+
+        Assert.Equal(1, result.Skipped);
+        var reason = Assert.Single(result.Reasons);
+        Assert.Contains("no message credits left", reason);
+    }
+
+    [Fact]
     public async Task Forcing_the_next_step_is_refused_unless_the_campaign_is_running()
     {
         Seed(TemplateCategory.Marketing, customers: 1);
