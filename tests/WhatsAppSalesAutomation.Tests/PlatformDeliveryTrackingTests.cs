@@ -37,5 +37,5 @@ public class PlatformDeliveryTrackingTests
 
     [Fact]
     public void Phone_is_masked()
-        => Assert.Equal("+9198••4521", DeliveryFailureReasons.MaskPhone("+919876544521"));
+        => Assert.Equal("+91••••••4521", DeliveryFailureReasons.MaskPhone("+919876544521"));
 }

@@ -84,9 +84,10 @@ public static class DeliveryFailureReasons
 
     public static string MaskPhone(string? phone)
     {
-        if (string.IsNullOrEmpty(phone) || phone.Length < 8)
+        // Keep only the country-code prefix and the last 4 digits.
+        if (string.IsNullOrEmpty(phone) || phone.Length < 9)
             return phone ?? string.Empty;
-        return $"{phone[..^6]}••{phone[^4..]}";
+        return $"{phone[..3]}{new string('•', phone.Length - 7)}{phone[^4..]}";
     }
 }
 
@@ -141,6 +142,10 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
             query = query.Where(cc => cc.TenantId == tid);
         if (q.CampaignId is { } cid)
             query = query.Where(cc => cc.CampaignId == cid);
+        if (q.FromUtc is { } from)
+            query = query.Where(cc => cc.CreatedAt >= from);
+        if (q.ToUtc is { } to)
+            query = query.Where(cc => cc.CreatedAt < to);
         var term = q.Search?.Trim();
         if (!string.IsNullOrEmpty(term))
             query = query.Where(cc => _context.Customers.IgnoreQueryFilters().Any(c => c.Id == cc.CustomerId &&
