@@ -66,6 +66,13 @@ public record CampaignCompletionResult(IReadOnlyList<string> Completed, IReadOnl
 public record SendRunResult(int Considered, int Sent, int Failed, int Skipped)
 {
     public static readonly SendRunResult Empty = new(0, 0, 0, 0);
+
+    /// <summary>Why a customer was skipped or failed, one plain-language line each (what happened and what to do),
+    /// written for a non-technical tenant. Filled by the force-next-step path so its toast can explain itself;
+    /// the scheduled jobs leave it empty.</summary>
+    public IReadOnlyList<string> Reasons { get; init; } = Array.Empty<string>();
+
+    public static SendRunResult SkippedBecause(string reason) => Empty with { Considered = 1, Skipped = 1, Reasons = new[] { reason } };
 }
 
 /// <summary>What <see cref="ICampaignSendService.SendFirstMessageAsync"/> did. <paramref name="Status"/> is one of <see cref="FirstMessageStatus"/>.</summary>

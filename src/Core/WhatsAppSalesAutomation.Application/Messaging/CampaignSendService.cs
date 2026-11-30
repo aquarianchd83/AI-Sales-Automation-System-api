@@ -350,7 +350,7 @@ public class CampaignSendService : ICampaignSendService
     {
         var cc = await _context.CampaignCustomers.FirstOrDefaultAsync(x => x.Id == campaignCustomerId, cancellationToken);
         if (cc is null)
-            return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
+            return SendRunResult.SkippedBecause("This customer is no longer part of the campaign.");
 
         var campaign = await _context.Campaigns
             .Include(c => c.Steps).ThenInclude(s => s.StepMedia)
@@ -362,7 +362,7 @@ public class CampaignSendService : ICampaignSendService
         // Re-checking here, not just at selection time, closes that window. Left untouched rather than
         // force-completed: StopAsync already decided what happens to this customer's status.
         if (campaign is not null && campaign.Status != CampaignStatus.Running)
-            return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
+            return SendRunResult.SkippedBecause("The campaign is not running right now. Start or resume it first.");
 
         // The lowest active step at or after fromStepNumber, not exactly fromStepNumber - a step can
         // be deactivated (CampaignStep.IsActive) without being removed, and CampaignService no longer
@@ -385,7 +385,7 @@ public class CampaignSendService : ICampaignSendService
                 await _context.SaveChangesAsync(cancellationToken);
             }
 
-            return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
+            return SendRunResult.SkippedBecause("Every message in this campaign has already been sent to this customer. Add a new step to send more.");
         }
 
         // IgnoreQueryFilters not needed: a soft-deleted customer simply will not be found, and
@@ -397,7 +397,7 @@ public class CampaignSendService : ICampaignSendService
             cc.StoppedReason = "Customer is not opted in";
             cc.NextFollowUpDueAt = null;
             await _context.SaveChangesAsync(cancellationToken);
-            return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
+            return SendRunResult.SkippedBecause("This customer has said they don't want messages (opted out), so nothing more will be sent to them.");
         }
 
         // A customer who has never decided (PendingOptIn) is left exactly where cc already is -
@@ -406,7 +406,7 @@ public class CampaignSendService : ICampaignSendService
         // CampaignService.SetAudienceAsync only ever attached OptedIn customers; reachable when a customer
         // mapped to a campaign by lead discovery is later set back to PendingOptIn by hand.
         if (customer.OptInStatus is OptInStatus.PendingOptIn or OptInStatus.WaitingForConsent)
-            return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
+            return SendRunResult.SkippedBecause("This customer has not given permission (consent) yet. The message goes out by itself once they agree.");
 
         var idempotencyKey = BuildIdempotencyKey(cc.Id, step.StepNumber);
         var alreadyQueued = await _context.Messages.AnyAsync(m => m.IdempotencyKey == idempotencyKey, cancellationToken);
@@ -414,7 +414,7 @@ public class CampaignSendService : ICampaignSendService
         {
             // A previous tick already reserved this key (most likely it crashed between saving
             // Queued and getting a WhatsApp response) - the retry job owns it from here, not this one.
-            return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
+            return SendRunResult.SkippedBecause("This message is already on its way. Please wait a minute and refresh.");
         }
 
         var template = step.MessageTemplateId.HasValue
@@ -438,7 +438,13 @@ public class CampaignSendService : ICampaignSendService
                 await _context.SaveChangesAsync(cancellationToken);
             }
 
-            return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
+            var templateProblem = template is null
+                ? "The next message of this campaign has no WhatsApp template yet."
+                : !template.IsActive
+                    ? $"The WhatsApp template '{template.Name}' is switched off."
+                    : $"The WhatsApp template '{template.Name}' is not approved by WhatsApp yet.";
+            return SendRunResult.SkippedBecause(
+                $"{templateProblem} Pick an approved template for this step (Edit step), or wait for approval - it is sent by itself after that.");
         }
 
         // The central consent gate: complete consent record, and a scope that covers this template's category.
@@ -450,7 +456,7 @@ public class CampaignSendService : ICampaignSendService
             _logger.LogInformation(
                 "Not sending step {StepNumber} to campaign customer {CampaignCustomerId}: {Reason}",
                 step.StepNumber, cc.Id, gate.Reason);
-            return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
+            return SendRunResult.SkippedBecause(ExplainConsentBlock(gate.Reason));
         }
 
         // Volume rules (daily cap, promotions per contact). Only on a fresh send: a retry already holds its
@@ -461,7 +467,7 @@ public class CampaignSendService : ICampaignSendService
             _logger.LogInformation(
                 "Holding step {StepNumber} for campaign customer {CampaignCustomerId}: {Reason}",
                 step.StepNumber, cc.Id, limits.Reason);
-            return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
+            return SendRunResult.SkippedBecause($"{limits.Reason} The message waits and goes out by itself once the limit allows.");
         }
 
         // Prepaid quota is spent BEFORE the API is called, so a tenant can never send what it hasn't paid for.
@@ -470,7 +476,8 @@ public class CampaignSendService : ICampaignSendService
         if (_tenantContext.TenantId is { } tenantId &&
             !await _quota.TryConsumeWhatsAppTemplateAsync(tenantId, template.Category, QuotaKey(idempotencyKey, 1), idempotencyKey, cancellationToken))
         {
-            return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
+            return SendRunResult.SkippedBecause(
+                "You have no message credits left. Add credits to your wallet (Billing) and the message goes out by itself.");
         }
 
         // Every message belongs to a conversation thread (Phase 4's Messages/Conversations
@@ -520,8 +527,26 @@ public class CampaignSendService : ICampaignSendService
             await _context.SaveChangesAsync(cancellationToken);
         }
 
-        return new SendRunResult(1, sent ? 1 : 0, sent ? 0 : 1, 0);
+        return new SendRunResult(1, sent ? 1 : 0, sent ? 0 : 1, 0)
+        {
+            Reasons = sent
+                ? Array.Empty<string>()
+                : new[] { $"WhatsApp did not accept the message ({message.FailureReason ?? "no reason given"}). It is tried again by itself." },
+        };
     }
+
+    /// <summary>Turns the consent gate's reason into what the tenant should do about it, in plain words.</summary>
+    private static string ExplainConsentBlock(string? gateReason) => gateReason switch
+    {
+        { } r when r.Contains("promotional", StringComparison.OrdinalIgnoreCase) =>
+            "This customer agreed to service messages only, but this step uses a promotional (Marketing) template. " +
+            "Open the customer and use \"Update consent\" to include promotional messages, or use a Utility template for this step.",
+        { } r when r.Contains("incomplete", StringComparison.OrdinalIgnoreCase) =>
+            "This customer's permission (consent) record is missing some details (when, how, proof). Open the customer and complete their consent.",
+        { } r when r.Contains("opted out", StringComparison.OrdinalIgnoreCase) =>
+            "This customer has said they don't want messages (opted out), so nothing will be sent to them.",
+        _ => "This customer has not given permission (consent) to receive messages yet. Open the customer and record their consent.",
+    };
 
     private async Task<SendRunResult> RetryOneAsync(Guid messageId, DateTime now, MessagingOptions options, CancellationToken cancellationToken)
     {
@@ -757,5 +782,8 @@ public class CampaignSendService : ICampaignSendService
         total.Considered + next.Considered,
         total.Sent + next.Sent,
         total.Failed + next.Failed,
-        total.Skipped + next.Skipped);
+        total.Skipped + next.Skipped)
+    {
+        Reasons = next.Reasons.Count == 0 ? total.Reasons : total.Reasons.Concat(next.Reasons).ToList(),
+    };
 }
