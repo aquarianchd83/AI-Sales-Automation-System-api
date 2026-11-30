@@ -385,7 +385,7 @@ public class CampaignSendService : ICampaignSendService
                 await _context.SaveChangesAsync(cancellationToken);
             }
 
-            return SendRunResult.SkippedBecause("Every message in this campaign has already been sent to this customer. Add a new step to send more.");
+            return SendRunResult.SkippedBecause("There is no next message left for this customer (the remaining steps are switched off or already sent), so they are marked Completed.");
         }
 
         // IgnoreQueryFilters not needed: a soft-deleted customer simply will not be found, and
@@ -443,8 +443,10 @@ public class CampaignSendService : ICampaignSendService
                 : !template.IsActive
                     ? $"The WhatsApp template '{template.Name}' is switched off."
                     : $"The WhatsApp template '{template.Name}' is not approved by WhatsApp yet.";
-            return SendRunResult.SkippedBecause(
-                $"{templateProblem} Pick an approved template for this step (Edit step), or wait for approval - it is sent by itself after that.");
+            var fix = template is not null && !template.IsActive
+                ? "Switch the template back on (Templates), or pick another approved template for this step (Edit step)."
+                : "Pick an approved template for this step (Edit step), or wait for approval - it is sent by itself after that.";
+            return SendRunResult.SkippedBecause($"{templateProblem} {fix}");
         }
 
         // The central consent gate: complete consent record, and a scope that covers this template's category.
@@ -531,7 +533,12 @@ public class CampaignSendService : ICampaignSendService
         {
             Reasons = sent
                 ? Array.Empty<string>()
-                : new[] { $"WhatsApp did not accept the message ({message.FailureReason ?? "no reason given"}). It is tried again by itself." },
+                : new[]
+                {
+                    message.NextAttemptAt is not null
+                        ? $"WhatsApp did not accept the message ({message.FailureReason ?? "no reason given"}). It is tried again by itself."
+                        : $"The message could not be confirmed as sent ({message.FailureReason ?? "no reason given"}). It is not retried by itself - check the customer's chat before sending again.",
+                },
         };
     }
 
