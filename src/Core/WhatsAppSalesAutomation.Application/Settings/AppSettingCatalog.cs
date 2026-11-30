@@ -294,7 +294,7 @@ public static class AppSettingCatalog
         new("WhatsAppProvider:Active", "WhatsAppProvider", IsSecret: false, DefaultValue: "Meta", Description: "The active WhatsApp provider: \"Meta\" (Cloud API) or \"QrBridge\".", Options: new[] { "Meta", "QrBridge" }),
         new("WhatsAppProvider:TenantOverrides", "WhatsAppProvider", IsSecret: false, IsList: true, Description: "Per-tenant provider choices as tenantId=Provider (Meta or QrBridge). A tenant listed here ignores the active provider."),
         // Test and Live numbers are kept side by side; PlatformWhatsApp:ActiveMode picks which one the flat PlatformWhatsApp:* values below copy (PlatformWhatsAppModes).
-        new("PlatformWhatsApp:ActiveMode", "PlatformWhatsApp", IsSecret: false, DefaultValue: "test", Options: new[] { "test", "live" }, Description: "Which saved number the platform sends from: test or live. Change it on the WhatsApp page, which also keeps the values below in step."),
+        new("PlatformWhatsApp:ActiveMode", "PlatformWhatsApp", IsSecret: false, Options: new[] { "test", "live" }, Description: "Which saved number the platform sends from: test or live. Change it on the WhatsApp page, which also keeps the values below in step."),
         new("PlatformWhatsApp:Test:PhoneNumberId", "PlatformWhatsApp", IsSecret: false, Description: "Test mode: Meta's id of the platform's WhatsApp number."),
         new("PlatformWhatsApp:Test:WhatsAppBusinessAccountId", "PlatformWhatsApp", IsSecret: false, Description: "Test mode: the platform's WhatsApp Business Account id."),
         new("PlatformWhatsApp:Test:AccessToken", "PlatformWhatsApp", IsSecret: true, Description: "Test mode: access token for the platform's number."),
