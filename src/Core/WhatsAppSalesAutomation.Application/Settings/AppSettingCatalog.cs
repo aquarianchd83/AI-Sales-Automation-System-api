@@ -79,6 +79,17 @@ public static class AppSettingCatalog
         new("WhatsApp:WebhookVerifyToken", "WhatsApp", IsSecret: true),
         new("WhatsApp:EmbeddedSignupConfigId", "WhatsApp", IsSecret: false, Description: "Meta Embedded Signup configuration id - turns on \"Connect with Meta\" for tenants. Needs WhatsApp:AppId and WhatsApp:AppSecret too."),
         new("WhatsApp:EmbeddedSignupEnabled", "WhatsApp", IsSecret: false, Description: "Switch for \"Connect with Meta\" on tenants' Settings. On unless set to false; switching it off keeps the app id, secret and config id."),
+        // The Meta app is kept per mode: WhatsApp:Test:* and WhatsApp:Live:*. The flat WhatsApp:AppId / AppSecret / WebhookVerifyToken / EmbeddedSignupConfigId above always
+        // hold a COPY of the active mode's app (PlatformWhatsAppModes), so everything that reads them follows the active mode. Edit them on the Platform WhatsApp page.
+        new("WhatsApp:MetaAppsSplit", "WhatsApp", IsSecret: false, Description: "Set by the Platform WhatsApp page once the Meta app has been split into Test and Live. Leave it alone."),
+        new("WhatsApp:Test:AppId", "WhatsApp", IsSecret: false, Description: "Test mode: Meta App ID."),
+        new("WhatsApp:Test:AppSecret", "WhatsApp", IsSecret: true, Description: "Test mode: Meta App Secret."),
+        new("WhatsApp:Test:EmbeddedSignupConfigId", "WhatsApp", IsSecret: false, Description: "Test mode: Embedded Signup configuration id."),
+        new("WhatsApp:Test:WebhookVerifyToken", "WhatsApp", IsSecret: true, Description: "Test mode: webhook verify token."),
+        new("WhatsApp:Live:AppId", "WhatsApp", IsSecret: false, Description: "Live mode: Meta App ID."),
+        new("WhatsApp:Live:AppSecret", "WhatsApp", IsSecret: true, Description: "Live mode: Meta App Secret."),
+        new("WhatsApp:Live:EmbeddedSignupConfigId", "WhatsApp", IsSecret: false, Description: "Live mode: Embedded Signup configuration id."),
+        new("WhatsApp:Live:WebhookVerifyToken", "WhatsApp", IsSecret: true, Description: "Live mode: webhook verify token."),
 
         // MetaAds - the Facebook/Instagram ad-spend connection on the tenants' Settings and Revenue report. AppId/AppSecret may
         // be left empty to reuse the Meta App set up for WhatsApp (WhatsApp:AppId / WhatsApp:AppSecret). All are live: the

@@ -22,4 +22,16 @@ public class PlatformWhatsAppOptions
     public string ApiBaseUrl { get; set; } = "https://graph.facebook.com/";
 
     public bool IsConfigured => Enabled && !string.IsNullOrWhiteSpace(PhoneNumberId) && !string.IsNullOrWhiteSpace(AccessToken);
+
+    /// <summary>The Test number's ids and secret, bound from PlatformWhatsApp:Test:*. The flat values above copy the ACTIVE mode; these let a delivery
+    /// to the other mode's number still be recognised and verified.</summary>
+    public PlatformWhatsAppSlotOptions Test { get; set; } = new();
+
+    public PlatformWhatsAppSlotOptions Live { get; set; } = new();
+}
+
+public class PlatformWhatsAppSlotOptions
+{
+    public string PhoneNumberId { get; set; } = string.Empty;
+    public string AppSecret { get; set; } = string.Empty;
 }

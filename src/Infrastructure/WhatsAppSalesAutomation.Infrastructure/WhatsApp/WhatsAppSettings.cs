@@ -49,4 +49,20 @@ public class WhatsAppSettings
     /// <summary>The platform operator's switch for "Connect with Meta". On by default, so only an explicit "off" hides it from
     /// tenants; it never replaces the three values above, it only adds a way to pause the feature without clearing them.</summary>
     public bool EmbeddedSignupEnabled { get; set; } = true;
+
+    /// <summary>The Test mode's Meta app, bound from WhatsApp:Test:*. The flat values above always hold a copy of the ACTIVE mode's app; these
+    /// are kept so a webhook from either app can still be verified (Meta calls one URL for both).</summary>
+    public MetaAppSlotSettings Test { get; set; } = new();
+
+    /// <summary>The Live mode's Meta app, bound from WhatsApp:Live:*.</summary>
+    public MetaAppSlotSettings Live { get; set; } = new();
+}
+
+/// <summary>One mode's Meta app.</summary>
+public class MetaAppSlotSettings
+{
+    public string AppId { get; set; } = string.Empty;
+    public string AppSecret { get; set; } = string.Empty;
+    public string EmbeddedSignupConfigId { get; set; } = string.Empty;
+    public string WebhookVerifyToken { get; set; } = string.Empty;
 }
