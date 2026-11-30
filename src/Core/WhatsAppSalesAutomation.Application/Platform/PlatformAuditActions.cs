@@ -20,6 +20,7 @@ public static class PlatformAuditActions
     public const string TenantPlanOverridden = "TenantPlanOverridden";
     public const string TenantTimezoneUpdated = "TenantTimezoneUpdated";
     public const string TenantCountryUpdated = "TenantCountryUpdated";
+    public const string TenantRenamed = "TenantRenamed";
     public const string TenantNotificationEmailUpdated = "TenantNotificationEmailUpdated";
     public const string TenantWhatsAppConfigSaved = "TenantWhatsAppConfigSaved";
     public const string TenantWhatsAppConfigDeleted = "TenantWhatsAppConfigDeleted";

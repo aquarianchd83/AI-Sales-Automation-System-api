@@ -112,6 +112,12 @@ public class PlatformTenantsController : ControllerBase
     public async Task<ActionResult<TenantNotificationEmailDto>> UpdateNotificationEmail(Guid id, [FromBody] UpdateTenantNotificationEmailRequest request, CancellationToken cancellationToken)
         => Ok(await _tenantService.UpdateNotificationEmailAsync(id, request, ActorUserId, ActorEmail, cancellationToken));
 
+    /// <summary>Renames a tenant - see IPlatformTenantService.UpdateNameAsync. The tenant's own Admin can do the same
+    /// from Business profile (Company name).</summary>
+    [HttpPut("{id:guid}/name")]
+    public async Task<ActionResult<TenantProfileDto>> UpdateName(Guid id, [FromBody] UpdateTenantNameRequest request, CancellationToken cancellationToken)
+        => Ok(await _tenantService.UpdateNameAsync(id, request, ActorUserId, ActorEmail, cancellationToken));
+
     [HttpPut("{id:guid}/country")]
     public async Task<ActionResult<TenantProfileDto>> UpdateCountry(Guid id, [FromBody] UpdateTenantCountryRequest request, CancellationToken cancellationToken)
         => Ok(await _tenantService.UpdateCountryAsync(id, request, ActorUserId, ActorEmail, cancellationToken));
