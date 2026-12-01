@@ -29,6 +29,11 @@ public static class RecurringJobsRegistrar
         recurringJobs.AddOrUpdate<TenantJobReconciliationJob>(
             "tenant-job-reconciliation", job => job.RunAsync(), "30 0 * * *", RecurringJobPolicy.SkipMissedOccurrences);
 
+        // Every 10 minutes: records messages that are stuck without any error (a switched-off job, a failed send nobody retries) for the
+        // platform's Send Issues screen, and closes the ones that cleared. Sends nothing.
+        recurringJobs.AddOrUpdate<SendIssueScanJob>(
+            "send-issue-scan", job => job.RunAsync(), "*/10 * * * *", RecurringJobPolicy.SkipMissedOccurrences);
+
         // Hourly: renews subscriptions whose paid period has ended and writes off lapsed quota. Idempotent,
         // so an overlapping or repeated run is harmless.
         recurringJobs.AddOrUpdate<SubscriptionMaintenanceJob>(

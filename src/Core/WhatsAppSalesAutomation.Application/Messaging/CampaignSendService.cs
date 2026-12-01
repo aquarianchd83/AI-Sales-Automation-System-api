@@ -7,7 +7,9 @@ using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using WhatsAppSalesAutomation.Application.Common.Options;
 using WhatsAppSalesAutomation.Application.Compliance;
 using WhatsAppSalesAutomation.Application.Conversations;
+using WhatsAppSalesAutomation.Application.Platform;
 using WhatsAppSalesAutomation.Application.Quota;
+using WhatsAppSalesAutomation.Application.SendIssues;
 using WhatsAppSalesAutomation.Domain.Entities.Campaigns;
 using WhatsAppSalesAutomation.Domain.Entities.Customers;
 using WhatsAppSalesAutomation.Domain.Entities.Messaging;
@@ -47,6 +49,7 @@ public class CampaignSendService : ICampaignSendService
     private readonly ITenantConfigOverrideProvider _tenantConfig;
     private readonly ITenantTimeZoneProvider _tenantTimeZone;
     private readonly ILogger<CampaignSendService> _logger;
+    private readonly ISendIssueLog? _issues;
 
     public CampaignSendService(
         IApplicationDbContext context,
@@ -59,8 +62,10 @@ public class CampaignSendService : ICampaignSendService
         ITenantTimeZoneProvider tenantTimeZone,
         ILogger<CampaignSendService> logger,
         IMediaStorageService? mediaStorage = null,
-        ITemplateSendPolicy? templatePolicy = null)
+        ITemplateSendPolicy? templatePolicy = null,
+        ISendIssueLog? issues = null)
     {
+        _issues = issues;
         _templatePolicy = templatePolicy;
         _context = context;
         _mediaStorage = mediaStorage;
@@ -406,15 +411,28 @@ public class CampaignSendService : ICampaignSendService
         // CampaignService.SetAudienceAsync only ever attached OptedIn customers; reachable when a customer
         // mapped to a campaign by lead discovery is later set back to PendingOptIn by hand.
         if (customer.OptInStatus is OptInStatus.PendingOptIn or OptInStatus.WaitingForConsent)
+        {
+            await ReportAsync(cc, step.StepNumber, SendIssueCodes.ConsentMissing, "The customer has not given permission (consent) yet.",
+                "Nothing to do if the consent invitation is out; otherwise record the customer's consent.", null, cancellationToken);
             return SendRunResult.SkippedBecause("This customer has not given permission (consent) yet. The message goes out by itself once they agree.");
+        }
 
         var idempotencyKey = BuildIdempotencyKey(cc.Id, step.StepNumber);
-        var alreadyQueued = await _context.Messages.AnyAsync(m => m.IdempotencyKey == idempotencyKey, cancellationToken);
-        if (alreadyQueued)
+        var existing = await _context.Messages.AsNoTracking()
+            .Where(m => m.IdempotencyKey == idempotencyKey)
+            .Select(m => new { m.Status, m.AttemptCount, m.NextAttemptAt, m.CreatedAt, m.FailureReason })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (existing is not null)
         {
-            // A previous tick already reserved this key (most likely it crashed between saving
-            // Queued and getting a WhatsApp response) - the retry job owns it from here, not this one.
-            return SendRunResult.SkippedBecause("This message is already on its way. Please wait a minute and refresh.");
+            // An earlier run already reserved this key - the retry job (or a manual Retry) owns it from here, not this one.
+            // Say what actually happened to it: "on its way" is only true while it is still being sent.
+            var retryJobEnabled = !await _context.TenantJobSchedules.AnyAsync(
+                x => x.TenantId == cc.TenantId && x.JobType == TenantJobTypes.CampaignSendRetries && !x.IsEnabled, cancellationToken);
+            var diagnosis = ExistingMessageDiagnosis.Diagnose(existing.Status, existing.AttemptCount, existing.NextAttemptAt, existing.CreatedAt,
+                existing.FailureReason, options.MaxRetryAttempts, retryJobEnabled, now);
+            if (diagnosis.Code is not null)
+                await ReportAsync(cc, step.StepNumber, diagnosis.Code, diagnosis.Reason, diagnosis.Fix, existing.FailureReason, cancellationToken);
+            return SendRunResult.SkippedBecause(diagnosis.ForTenant);
         }
 
         var template = step.MessageTemplateId.HasValue
@@ -446,6 +464,7 @@ public class CampaignSendService : ICampaignSendService
             var fix = template is not null && !template.IsActive
                 ? "Switch the template back on (Templates), or pick another approved template for this step (Edit step)."
                 : "Pick an approved template for this step (Edit step), or wait for approval - it is sent by itself after that.";
+            await ReportAsync(cc, step.StepNumber, SendIssueCodes.TemplateNotReady, templateProblem, fix, null, cancellationToken);
             return SendRunResult.SkippedBecause($"{templateProblem} {fix}");
         }
 
@@ -458,6 +477,8 @@ public class CampaignSendService : ICampaignSendService
             _logger.LogInformation(
                 "Not sending step {StepNumber} to campaign customer {CampaignCustomerId}: {Reason}",
                 step.StepNumber, cc.Id, gate.Reason);
+            await ReportAsync(cc, step.StepNumber, SendIssueCodes.ConsentMissing, ExplainConsentBlock(gate.Reason),
+                "Update the customer's consent, or use a template their consent covers.", gate.Reason, cancellationToken);
             return SendRunResult.SkippedBecause(ExplainConsentBlock(gate.Reason));
         }
 
@@ -469,6 +490,8 @@ public class CampaignSendService : ICampaignSendService
             _logger.LogInformation(
                 "Holding step {StepNumber} for campaign customer {CampaignCustomerId}: {Reason}",
                 step.StepNumber, cc.Id, limits.Reason);
+            await ReportAsync(cc, step.StepNumber, SendIssueCodes.SendLimit, limits.Reason ?? "A sending limit is holding the message.",
+                "It goes out by itself once the limit allows.", null, cancellationToken);
             return SendRunResult.SkippedBecause($"{limits.Reason} The message waits and goes out by itself once the limit allows.");
         }
 
@@ -478,6 +501,7 @@ public class CampaignSendService : ICampaignSendService
         if (_tenantContext.TenantId is { } tenantId &&
             !await _quota.TryConsumeWhatsAppTemplateAsync(tenantId, template.Category, QuotaKey(idempotencyKey, 1), idempotencyKey, cancellationToken))
         {
+            await ReportNoCreditsAsync(cc, step.StepNumber, cancellationToken);
             return SendRunResult.SkippedBecause(
                 "You have no message credits left. Add credits to your wallet (Billing) and the message goes out by itself.");
         }
@@ -590,6 +614,7 @@ public class CampaignSendService : ICampaignSendService
             message.NextAttemptAt = null;
             message.AttemptCount = Math.Max(message.AttemptCount, options.MaxRetryAttempts);
             await _context.SaveChangesAsync(cancellationToken);
+            await ReportAbandonedAsync(cc, message, cancellationToken);
             return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
         }
 
@@ -620,6 +645,7 @@ public class CampaignSendService : ICampaignSendService
             message.FailureReason = "Step no longer has a template assigned.";
             message.NextAttemptAt = null;
             await _context.SaveChangesAsync(cancellationToken);
+            await ReportAbandonedAsync(cc, message, cancellationToken);
             return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
         }
 
@@ -631,6 +657,7 @@ public class CampaignSendService : ICampaignSendService
             message.NextAttemptAt = null;
             message.AttemptCount = Math.Max(message.AttemptCount, options.MaxRetryAttempts);
             await _context.SaveChangesAsync(cancellationToken);
+            await ReportAbandonedAsync(cc, message, cancellationToken);
             return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
         }
 
@@ -642,13 +669,17 @@ public class CampaignSendService : ICampaignSendService
             message.NextAttemptAt = null;
             message.AttemptCount = Math.Max(message.AttemptCount, options.MaxRetryAttempts);
             await _context.SaveChangesAsync(cancellationToken);
+            await ReportAbandonedAsync(cc, message, cancellationToken);
             return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
         }
 
         // A retry is a new attempt and so a new spend. A message stuck at Queued whose first attempt already
         // spent (the process died mid-send) hits the same key and is not charged twice.
         if (!await _quota.TryConsumeWhatsAppTemplateAsync(message.TenantId, template.Category, QuotaKey(message.IdempotencyKey, message.AttemptCount + 1), message.IdempotencyKey, cancellationToken))
+        {
+            await ReportNoCreditsAsync(cc, message.CampaignStepNumber.Value, cancellationToken);
             return SendRunResult.Empty with { Considered = 1, Skipped = 1 };
+        }
 
         var sent = await AttemptSendAsync(message, step, template, customer, cc, campaign, now, options, cancellationToken);
         return new SendRunResult(1, sent ? 1 : 0, sent ? 0 : 1, 0);
@@ -760,8 +791,40 @@ public class CampaignSendService : ICampaignSendService
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        if (result.Success)
+        {
+            if (_issues is not null)
+                await _issues.ResolveAsync(SendIssueReport.CustomerKey(cc.Id, step.StepNumber), cancellationToken);
+        }
+        else
+        {
+            var (code, fix) = result.Ambiguous
+                ? (SendIssueCodes.OutcomeUnknown, "Check the customer's chat before sending again; it is not retried by itself.")
+                : message.NextAttemptAt is null
+                    ? (SendIssueCodes.GivenUp, "Fix the cause, then use Retry on the message in the customer's history.")
+                    : (SendIssueCodes.SendFailed, "It is retried automatically. If the same error repeats, fix the cause (for example the WhatsApp connection).");
+            await ReportAsync(cc, step.StepNumber, code, $"The message was not sent: {result.ErrorMessage ?? "no reason given"}", fix,
+                result.ErrorMessage, cancellationToken);
+        }
+
         return result.Success;
     }
+
+    private Task ReportAsync(CampaignCustomer cc, int stepNumber, string code, string reason, string fix, string? detail, CancellationToken cancellationToken) =>
+        _issues is null
+            ? Task.CompletedTask
+            : _issues.ReportAsync(new SendIssueReport(
+                SendIssueReport.CustomerKey(cc.Id, stepNumber), cc.TenantId, code, reason, fix, detail, cc.CampaignId, cc.Id, cc.CustomerId, stepNumber),
+                cancellationToken);
+
+    private Task ReportAbandonedAsync(CampaignCustomer cc, Message message, CancellationToken cancellationToken) =>
+        ReportAsync(cc, message.CampaignStepNumber!.Value, SendIssueCodes.GivenUp, $"The retry was given up: {message.FailureReason}",
+            "Fix the cause, then use Retry on the message in the customer's history.", message.FailureReason, cancellationToken);
+
+    private Task ReportNoCreditsAsync(CampaignCustomer cc, int stepNumber, CancellationToken cancellationToken) =>
+        ReportAsync(cc, stepNumber, SendIssueCodes.NoCredits, "The tenant has no message credits left.",
+            "Add credits to the tenant's wallet; the message then goes out by itself.", null, cancellationToken);
 
     /// <summary>One entry on the customer's history for something that happened to them in this campaign.</summary>
     private void AddHistory(

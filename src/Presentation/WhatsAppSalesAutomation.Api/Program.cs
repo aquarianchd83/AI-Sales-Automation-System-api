@@ -66,6 +66,12 @@ try
         // and the anonymous webhook have no tenant claim and tag themselves via TenantLogScope.
         configuration.Enrich.With(new TenantLogEnricher(services.GetRequiredService<IHttpContextAccessor>()));
 
+        // Copies every Error/Fatal event into the ErrorLogEntries table (masked) so the platform admin's Error Logs screen can look it up
+        // by the Error ID the user saw. Writes happen on a background queue, so a slow or failing database never slows the request down.
+        configuration.WriteTo.Sink(
+            new ErrorLogSink(services.GetRequiredService<ErrorLogQueue>(), services.GetRequiredService<IHttpContextAccessor>()),
+            Serilog.Events.LogEventLevel.Error);
+
         // "LogViewer:EnableModuleLogging" (default on) - stamps every event with the calling
         // class/method (Namespace/Method properties, consumed by the {Namespace}/{Method}
         // placeholders in the Serilog:WriteTo output templates below), which is what LogsController's
@@ -100,6 +106,9 @@ try
     builder.Services.AddDataProtection()
         .PersistKeysToFileSystem(new DirectoryInfo(AppSettingsSecretProtection.KeyRingPath(builder.Environment.ContentRootPath)))
         .SetApplicationName(AppSettingsSecretProtection.ApplicationName);
+
+    builder.Services.AddSingleton<ErrorLogQueue>();
+    builder.Services.AddHostedService<ErrorLogWriterService>();
 
     builder.Services.AddApplication(builder.Configuration);
     builder.Services.AddInfrastructure(builder.Configuration);
