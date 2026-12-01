@@ -746,17 +746,17 @@ public sealed class PlatformWhatsAppTests : IDisposable
         var store = new MemoryStore();
         var service = new PlatformWhatsAppSettingsService(store, new UpdatePlatformWhatsAppSettingsRequestValidator(), _sender);
 
-        var saved = await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "", "", null, "v19.0", "",
+        var saved = await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(false, "", "", null, "v19.0", "",
             FrontendUrl: " https://login.aisaarthi.in/ ", BackendUrl: "https://api.aisaarthi.in/"), null);
         Assert.Equal("https://login.aisaarthi.in", saved.FrontendUrl);
         Assert.Equal("https://api.aisaarthi.in", saved.BackendUrl);
         Assert.Equal("https://login.aisaarthi.in", store.Rows[PlatformWhatsAppSettingsService.FrontendUrlKey]);
         Assert.Equal("https://api.aisaarthi.in", store.Rows[PlatformWhatsAppSettingsService.BackendUrlKey]);
 
-        var kept = await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "", "", null, "v19.0", ""), null);
+        var kept = await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(false, "", "", null, "v19.0", ""), null);
         Assert.Equal("https://api.aisaarthi.in", kept.BackendUrl);
 
-        var cleared = await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "", "", null, "v19.0", "", BackendUrl: ""), null);
+        var cleared = await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(false, "", "", null, "v19.0", "", BackendUrl: ""), null);
         Assert.Equal(string.Empty, cleared.BackendUrl);
         Assert.Equal("https://login.aisaarthi.in", cleared.FrontendUrl);
     }
@@ -770,8 +770,8 @@ public sealed class PlatformWhatsAppTests : IDisposable
     {
         var service = new PlatformWhatsAppSettingsService(new MemoryStore(), new UpdatePlatformWhatsAppSettingsRequestValidator(), _sender);
 
-        await Assert.ThrowsAsync<ValidationException>(() => service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "", "", null, "v19.0", "", BackendUrl: url), null));
-        await Assert.ThrowsAsync<ValidationException>(() => service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "", "", null, "v19.0", "", FrontendUrl: url), null));
+        await Assert.ThrowsAsync<ValidationException>(() => service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(false, "", "", null, "v19.0", "", BackendUrl: url), null));
+        await Assert.ThrowsAsync<ValidationException>(() => service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(false, "", "", null, "v19.0", "", FrontendUrl: url), null));
     }
 
     [Fact]
