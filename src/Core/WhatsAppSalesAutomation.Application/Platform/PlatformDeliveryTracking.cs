@@ -60,26 +60,26 @@ public static class DeliveryFailureReasons
 
     public static string Explain(string? code) => code switch
     {
-        "131026" => "Message customer tak nahi pahunch sakta: shayad ye number WhatsApp par nahi hai, ya customer ne naye terms accept nahi kiye, ya WhatsApp purana hai.",
-        "131047" or "470" => "Customer ne pichhle 24 ghante me reply nahi kiya, isliye sirf approved template chal sakta hai, free text nahi.",
-        "131049" => "WhatsApp ne ye message customer ko dikhana theek nahi samjha (is customer ko pehle se bahut marketing messages mil chuke hain). Kuch din baad dobara try karein.",
-        "131050" => "Customer ne is business ke marketing messages band kar rakhe hain (opted out).",
-        "131051" => "Is type ka message WhatsApp support nahi karta.",
-        "131052" or "131053" => "Message ki photo/video/file WhatsApp download ya process nahi kar paya.",
-        "131056" => "Ek hi customer ko bahut jaldi-jaldi messages gaye, WhatsApp ne thodi der rok diya. Apne-aap dobara chalega.",
-        "130429" or "131048" or "80007" => "Bahut zyada messages ek saath bheje gaye, WhatsApp ne speed limit laga di hai. Thodi der baad apne-aap chalega.",
-        "131031" or "131030" or "131045" or "131005" => "Tenant ka WhatsApp account lock, restricted ya sahi se registered nahi hai. WhatsApp connection check karein.",
-        "131042" => "Meta account me payment ka masla hai (payment method missing ya credit khatam). Meta Business Manager me check karein.",
-        "132000" or "132012" => "Template me diye gaye variables (naam, details) template se match nahi karte.",
-        "132001" => "Ye template Meta par maujood nahi hai (delete ya galat naam).",
-        "132005" or "132007" or "132016" => "Meta ne template ko rok diya hai (policy ya disabled). Template badal kar dobara approve karwayein.",
-        "132015" => "Template Meta ne pause kar diya hai (kharab quality feedback). Tab tak message nahi ja sakta.",
-        "133010" => "Tenant ka WhatsApp number Meta par registered nahi hai.",
-        "190" or "102" or "10" or "200" => "Tenant ka WhatsApp access token expire ya galat hai. WhatsApp connection dobara jodna hoga.",
-        "100" => "WhatsApp ne request galat maani (kuch detail ya number format theek nahi).",
-        "368" => "WhatsApp ne is account ko policy ki wajah se kuch der ke liye block kiya hai.",
-        "131000" or "131016" or "131057" => "WhatsApp ki taraf se temporary dikkat aayi. Kuch der baad dobara try hoga.",
-        _ => "WhatsApp ne message reject kiya. Neeche ka asli error dekhein.",
+        "131026" => "The message cannot reach this customer: the number may not be on WhatsApp, the customer may not have accepted WhatsApp's new terms, or their WhatsApp app is out of date.",
+        "131047" or "470" => "The customer has not replied in the last 24 hours, so only an approved template can be sent, not free text.",
+        "131049" => "WhatsApp chose not to deliver this message because this customer has already received many marketing messages. Try again in a few days.",
+        "131050" => "The customer has switched off marketing messages from this business (opted out).",
+        "131051" => "WhatsApp does not support this type of message.",
+        "131052" or "131053" => "WhatsApp could not download or process the photo, video or file in the message.",
+        "131056" => "Too many messages went to the same customer too quickly, so WhatsApp paused them for a while. It will be tried again automatically.",
+        "130429" or "131048" or "80007" => "Too many messages were sent at once, so WhatsApp applied a speed limit. It will continue by itself after a short while.",
+        "131031" or "131030" or "131045" or "131005" => "The tenant's WhatsApp account is locked, restricted or not registered properly. Check the WhatsApp connection.",
+        "131042" => "There is a payment problem on the Meta account (payment method missing or credit used up). Check it in Meta Business Manager.",
+        "132000" or "132012" => "The values filled into the template (name, details) do not match what the template expects.",
+        "132001" => "This template does not exist on Meta (it was deleted or the name is wrong).",
+        "132005" or "132007" or "132016" => "Meta has blocked this template (policy or disabled). Change the template and get it approved again.",
+        "132015" => "Meta has paused this template because of poor quality feedback. Messages cannot go out until it is active again.",
+        "133010" => "The tenant's WhatsApp number is not registered on Meta.",
+        "190" or "102" or "10" or "200" => "The tenant's WhatsApp access token has expired or is wrong. The WhatsApp connection must be set up again.",
+        "100" => "WhatsApp rejected the request as invalid (a detail or the number format is wrong).",
+        "368" => "WhatsApp has blocked this account for a while because of a policy issue.",
+        "131000" or "131016" or "131057" => "WhatsApp had a temporary problem. It will be tried again shortly.",
+        _ => "WhatsApp rejected the message. See the original error below.",
     };
 
     public static string MaskPhone(string? phone)
@@ -217,12 +217,12 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
         {
             customers.TryGetValue(r.CustomerId, out var cust);
             var reason = r.Status == CampaignCustomerStatus.WaitingForContent
-                ? $"Message ka content taiyar nahi hai: {r.StoppedReason}. Template approve hote hi apne-aap chala jayega."
-                : "Abhi tak bheja nahi gaya. Ya to customer ki sahmati (consent) poori nahi, ya message credits khatam, ya daily limit; tenant ke Campaign page par exact wajah dikhti hai.";
+                ? $"The message content is not ready: {r.StoppedReason}. It will go out by itself once the template is approved."
+                : "Not sent yet. Either the customer's consent is incomplete, message credits have run out, or a daily limit was reached. The exact reason is shown on the tenant's Campaign page.";
             return new DeliveryTrackingRowDto(
                 r.Id, r.TenantId, tenants.GetValueOrDefault(r.TenantId, "-"), r.CampaignId, campaigns.GetValueOrDefault(r.CampaignId),
                 FullName(cust?.FirstName, cust?.LastName), DeliveryFailureReasons.MaskPhone(cust?.PhoneNumberE164),
-                0, null, "NotSent", "NotSentYet", reason, "Hamare system me ruka hai (WhatsApp tak gaya hi nahi)", null, r.StoppedReason,
+                0, null, "NotSent", "NotSentYet", reason, "Held in our system (never reached WhatsApp)", null, r.StoppedReason,
                 0, r.CreatedAt, null, null, null);
         }).ToList();
 
@@ -269,18 +269,18 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
             case MessageStatus.Queued:
                 return ("OurQueue",
                     nextAttemptAt is not null
-                        ? "WhatsApp ne pehli koshish me message nahi liya, hamara system dobara try karega."
-                        : "Message abhi bhejne ki line me hai, ya bhejte waqt rukawat aayi.",
-                    "Hamare queue me", null, failureReason);
+                        ? "WhatsApp did not accept the message on the first attempt. Our system will try again."
+                        : "The message is waiting in the send queue, or something got in the way while sending.",
+                    "In our queue", null, failureReason);
             case MessageStatus.Sent:
                 return ("WaitingForReceipt",
-                    "WhatsApp ne message le liya, par customer ke phone tak pahunchne ki receipt abhi nahi aayi. Phone band ho sakta hai ya internet nahi; phone on hote hi pahunch jata hai.",
-                    "WhatsApp (Meta) ke paas hai, delivery receipt ka wait", null, null);
+                    "WhatsApp accepted the message, but there is no receipt yet that it reached the customer's phone. The phone may be off or offline; it arrives once the phone is back on.",
+                    "With WhatsApp (Meta), waiting for the delivery receipt", null, null);
             default:
                 var (code, detail) = DeliveryFailureReasons.Split(failureReason);
                 if (code is not null)
-                    return ("RejectedByWhatsApp", DeliveryFailureReasons.Explain(code), $"WhatsApp (Meta) ne reject kiya, error {code}", code, detail);
-                return ("FailedOnOurSide", failureReason ?? "Message nahi gaya, wajah record nahi hui.", "Hamare system me fail hua (WhatsApp ke jawab se pehle)", null, failureReason);
+                    return ("RejectedByWhatsApp", DeliveryFailureReasons.Explain(code), $"Rejected by WhatsApp (Meta), error {code}", code, detail);
+                return ("FailedOnOurSide", failureReason ?? "The message was not sent and no reason was recorded.", "Failed in our system (before WhatsApp responded)", null, failureReason);
         }
     }
 }
