@@ -16,6 +16,7 @@ public class SendIssueConfiguration : IEntityTypeConfiguration<SendIssue>
         builder.Property(i => i.Reason).IsRequired().HasMaxLength(1000);
         builder.Property(i => i.Fix).IsRequired().HasMaxLength(1000);
         builder.Property(i => i.Detail).HasMaxLength(1000);
+        builder.Property(i => i.ErrorLoggedCode).HasMaxLength(50);
 
         builder.HasIndex(i => i.DedupeKey).IsUnique();
         builder.HasIndex(i => new { i.ResolvedAtUtc, i.LastSeenUtc });

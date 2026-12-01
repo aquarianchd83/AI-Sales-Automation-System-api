@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
@@ -139,6 +140,24 @@ public sealed class SendIssueTests : IDisposable
         Assert.Empty(Open());
     }
 
+    [Fact]
+    public async Task A_problem_needing_action_is_written_to_the_error_log_once_not_on_every_sighting()
+    {
+        var logger = new ErrorCounter();
+        var log = new SendIssueLog(_db, _clock, logger);
+        var report = new SendIssueReport("cc:x:step0", _tenant.Id, SendIssueCodes.RetryJobOff, "why", "fix");
+
+        await log.ReportAsync(report);
+        await log.ReportAsync(report);
+        await log.ReportAsync(report with { Code = SendIssueCodes.ConsentMissing });
+        await log.ReportAsync(report);
+        Assert.Equal(1, logger.Errors);
+
+        await log.ResolveAsync(report.Key);
+        await log.ReportAsync(report);
+        Assert.Equal(2, logger.Errors);
+    }
+
     [Theory]
     [InlineData(MessageStatus.Queued, 0, 1, null)]
     [InlineData(MessageStatus.Queued, 0, 30, SendIssueCodes.StuckInQueue)]
@@ -151,6 +170,19 @@ public sealed class SendIssueTests : IDisposable
             status, attempts, null, _clock.UtcNow.AddMinutes(-minutesOld), "boom", 5, retryJobEnabled: true, _clock.UtcNow);
 
         Assert.Equal(expected, diagnosis.Code);
+    }
+
+    private sealed class ErrorCounter : ILogger<SendIssueLog>
+    {
+        public int Errors { get; private set; }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error)
+                Errors++;
+        }
     }
 
     private sealed class Clock : IDateTimeProvider

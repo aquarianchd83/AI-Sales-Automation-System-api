@@ -43,6 +43,9 @@ public class SendIssue : BaseEntity
 
     public int Occurrences { get; set; }
 
+    /// <summary>The code last written to Error Logs for this episode, so a problem seen every minute is logged there once.</summary>
+    public string? ErrorLoggedCode { get; set; }
+
     /// <summary>Null while the issue is open.</summary>
     public DateTime? ResolvedAtUtc { get; set; }
 }

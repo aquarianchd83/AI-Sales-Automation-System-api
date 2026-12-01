@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using WhatsAppSalesAutomation.Application.Common;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using WhatsAppSalesAutomation.Domain.Entities.Platform;
 
@@ -18,6 +19,13 @@ public static class SendIssueCodes
     public const string SendLimit = "SendLimit";
     public const string NoCredits = "NoCredits";
     public const string JobSwitchedOff = "JobSwitchedOff";
+
+    /// <summary>The ones where something is broken and somebody has to act, so they also go to Error Logs. The rest (waiting for a retry,
+    /// consent, a sending limit) clear by themselves or are the system working as intended.</summary>
+    public static readonly IReadOnlySet<string> AlsoErrorLogged = new HashSet<string>
+    {
+        SendFailed, OutcomeUnknown, RetryJobOff, GivenUp, StuckInQueue, TemplateNotReady, NoCredits, JobSwitchedOff,
+    };
 }
 
 /// <summary>One sighting of a problem. <see cref="Key"/> identifies the stuck thing, so repeats update one row.</summary>
@@ -79,6 +87,7 @@ public class SendIssueLog : ISendIssueLog
                 row.ResolvedAtUtc = null;
                 row.FirstSeenUtc = now;
                 row.Occurrences = 0;
+                row.ErrorLoggedCode = null;
             }
 
             row.TenantId = report.TenantId;
@@ -93,7 +102,12 @@ public class SendIssueLog : ISendIssueLog
             row.Detail = Cut(report.Detail, 1000);
             row.LastSeenUtc = now;
             row.Occurrences++;
+            var logAsError = SendIssueCodes.AlsoErrorLogged.Contains(report.Code) && row.ErrorLoggedCode != report.Code;
+            if (logAsError)
+                row.ErrorLoggedCode = report.Code;
             await _context.SaveChangesAsync(cancellationToken);
+            if (logAsError)
+                LogAsError(report);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -119,6 +133,15 @@ public class SendIssueLog : ISendIssueLog
             Forget(row);
             _logger.LogWarning(ex, "Could not close the send issue {Key}", key);
         }
+    }
+
+    // Error level is what puts it on the Error Logs screen, with an Error ID; the tenant scope fills that screen's Tenant column.
+    private void LogAsError(SendIssueReport report)
+    {
+        using var scope = TenantLogScope.Begin(_logger, report.TenantId);
+        _logger.LogError(
+            "Message not going out ({IssueCode}): {Reason} What to do: {Fix} (campaign {CampaignId}, campaign customer {CampaignCustomerId}, step {StepNumber})",
+            report.Code, report.Reason, report.Fix, report.CampaignId, report.CampaignCustomerId, report.StepNumber);
     }
 
     // A row that failed to save must not stay tracked, or the caller's next save would fail with it.
