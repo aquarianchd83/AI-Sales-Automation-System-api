@@ -139,8 +139,9 @@ public class SendIssueLog : ISendIssueLog
     private void LogAsError(SendIssueReport report)
     {
         using var scope = TenantLogScope.Begin(_logger, report.TenantId);
+        // ":l" writes the text as it is; without it Serilog wraps each in quotes and escapes the quotes inside.
         _logger.LogError(
-            "Message not going out ({IssueCode}): {Reason} What to do: {Fix} (campaign {CampaignId}, campaign customer {CampaignCustomerId}, step {StepNumber})",
+            "Message not going out ({IssueCode:l}): {Reason:l} What to do: {Fix:l} (campaign {CampaignId}, campaign customer {CampaignCustomerId}, step {StepNumber})",
             report.Code, report.Reason, report.Fix, report.CampaignId, report.CampaignCustomerId, report.StepNumber);
     }
 

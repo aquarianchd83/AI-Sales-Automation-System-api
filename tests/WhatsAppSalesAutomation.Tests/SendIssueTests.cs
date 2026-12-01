@@ -158,6 +158,19 @@ public sealed class SendIssueTests : IDisposable
         Assert.Equal(2, logger.Errors);
     }
 
+    [Fact]
+    public async Task The_error_log_text_has_no_added_quotes_or_backslashes()
+    {
+        var sink = new Collected();
+        using var serilog = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        using var factory = new Serilog.Extensions.Logging.SerilogLoggerFactory(serilog);
+        var log = new SendIssueLog(_db, _clock, factory.CreateLogger<SendIssueLog>());
+
+        await log.ReportAsync(new SendIssueReport("cc:y:step0", _tenant.Id, SendIssueCodes.RetryJobOff, "It failed.", "Switch on \"Campaign send retries\"."));
+
+        Assert.StartsWith("Message not going out (RetryJobOff): It failed. What to do: Switch on \"Campaign send retries\". (campaign", Assert.Single(sink.Messages));
+    }
+
     [Theory]
     [InlineData(MessageStatus.Queued, 0, 1, null)]
     [InlineData(MessageStatus.Queued, 0, 30, SendIssueCodes.StuckInQueue)]
@@ -170,6 +183,12 @@ public sealed class SendIssueTests : IDisposable
             status, attempts, null, _clock.UtcNow.AddMinutes(-minutesOld), "boom", 5, retryJobEnabled: true, _clock.UtcNow);
 
         Assert.Equal(expected, diagnosis.Code);
+    }
+
+    private sealed class Collected : Serilog.Core.ILogEventSink
+    {
+        public List<string> Messages { get; } = new();
+        public void Emit(Serilog.Events.LogEvent logEvent) => Messages.Add(logEvent.RenderMessage());
     }
 
     private sealed class ErrorCounter : ILogger<SendIssueLog>
