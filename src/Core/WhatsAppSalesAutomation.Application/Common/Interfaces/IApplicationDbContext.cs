@@ -195,6 +195,8 @@ public interface IApplicationDbContext
 
     DbSet<ErrorLogEntry> ErrorLogEntries { get; }
 
+    DbSet<SendIssue> SendIssues { get; }
+
     DbSet<AiExecution> AiExecutions { get; }
 
     DbSet<Domain.Entities.ProductKnowledge.KnowledgeSource> KnowledgeSources { get; }

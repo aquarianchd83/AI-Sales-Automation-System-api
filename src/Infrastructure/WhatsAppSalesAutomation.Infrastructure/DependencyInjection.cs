@@ -433,6 +433,7 @@ public static class DependencyInjection
         services.AddScoped<WhatsAppSalesAutomation.Application.LeadDiscovery.Execution.ILeadDiscoveryLockStore,
             WhatsAppSalesAutomation.Infrastructure.LeadDiscovery.SqlLeadDiscoveryLockStore>();
         services.AddScoped<TenantJobReconciliationJob>();
+        services.AddScoped<SendIssueScanJob>();
         services.AddScoped<SubscriptionMaintenanceJob>();
         services.AddScoped<RazorpayWebhookProcessingJob>();
         services.AddScoped<AutoPayMaintenanceJob>();
