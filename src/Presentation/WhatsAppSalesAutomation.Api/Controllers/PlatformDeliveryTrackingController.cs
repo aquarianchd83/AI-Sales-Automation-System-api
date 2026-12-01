@@ -37,4 +37,12 @@ public class PlatformDeliveryTrackingController : ControllerBase
     [HttpGet("campaigns")]
     public async Task<ActionResult<IReadOnlyList<DeliveryTrackingCampaignOptionDto>>> Campaigns([FromQuery] Guid? tenantId, CancellationToken cancellationToken)
         => Ok(await _tracking.CampaignsAsync(tenantId, cancellationToken));
+
+    /// <summary>The Queued / Sent / Delivered / Read / Failed steps of one message with their times (UTC). <paramref name="source"/> "platform" looks among the platform's own messages.</summary>
+    [HttpGet("{id:guid}/history")]
+    public async Task<ActionResult<DeliveryHistoryDto>> History(Guid id, [FromQuery] string? source = null, CancellationToken cancellationToken = default)
+    {
+        var history = await _tracking.HistoryAsync(id, string.Equals(source, "platform", StringComparison.OrdinalIgnoreCase), cancellationToken);
+        return history is null ? NotFound() : Ok(history);
+    }
 }

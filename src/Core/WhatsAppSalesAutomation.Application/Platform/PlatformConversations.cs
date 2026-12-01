@@ -566,15 +566,24 @@ public class PlatformConversationService : IPlatformConversationService
             if (next is not { } n)
                 continue;
 
+            var at = status.Timestamp == default ? _dateTime.UtcNow : DateTime.SpecifyKind(status.Timestamp, DateTimeKind.Utc);
             // Webhooks can arrive out of order: never step a Read message back to Delivered.
             if (n == MessageStatus.Failed)
             {
                 message.Status = MessageStatus.Failed;
+                message.FailedAtUtc ??= at;
                 message.ErrorMessage = Truncate(Explain(status.FailureReason), 1000);
             }
             else if (message.Status != MessageStatus.Failed && Rank(n) > Rank(message.Status))
             {
                 message.Status = n;
+                if (n == MessageStatus.Delivered)
+                    message.DeliveredAtUtc ??= at;
+                else if (n == MessageStatus.Read)
+                {
+                    message.ReadAtUtc ??= at;
+                    message.DeliveredAtUtc ??= at; // a read message was delivered too
+                }
             }
             else
             {

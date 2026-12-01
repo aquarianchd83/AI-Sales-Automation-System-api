@@ -38,4 +38,19 @@ public class PlatformDeliveryTrackingTests
     [Fact]
     public void Phone_is_masked()
         => Assert.Equal("+91••••••4521", DeliveryFailureReasons.MaskPhone("+919876544521"));
+
+    [Fact]
+    public void History_lists_the_steps_in_time_order_and_ends_a_failure_in_red()
+    {
+        var t0 = new DateTime(2026, 11, 30, 16, 0, 0, DateTimeKind.Utc);
+        var ok = PlatformDeliveryTrackingService.BuildHistory(MessageStatus.Read, t0, t0.AddSeconds(2), null, t0.AddMinutes(2), null, null);
+        // Delivered time was never stored for this message, so it is shown at the read time rather than left out.
+        Assert.Equal(new[] { "Queued", "Sent", "Delivered", "Read" }, ok.Events.Select(e => e.Step).ToArray());
+        Assert.All(ok.Events, e => Assert.Equal(DateTimeKind.Utc, e.AtUtc.Kind));
+
+        var failed = PlatformDeliveryTrackingService.BuildHistory(MessageStatus.Failed, t0, null, null, null, t0.AddSeconds(5), "Cannot reach this customer");
+        Assert.Equal(new[] { "Queued", "Failed" }, failed.Events.Select(e => e.Step).ToArray());
+        Assert.True(failed.Events[1].IsFailure);
+        Assert.Equal("Cannot reach this customer", failed.Events[1].Note);
+    }
 }

@@ -34,6 +34,11 @@ public record DeliveryTrackingPageDto(IReadOnlyList<DeliveryTrackingRowDto> Item
 
 public record DeliveryTrackingSummaryDto(int Total, int Queued, int SentNoReceipt, int Delivered, int Read, int Failed, int NotSentYet);
 
+/// <summary>One step in a message's history. <see cref="Step"/> is Queued, Sent, Delivered, Read or Failed; <see cref="AtUtc"/> is UTC.</summary>
+public record DeliveryHistoryEventDto(string Step, DateTime AtUtc, string? Note, bool IsFailure = false);
+
+public record DeliveryHistoryDto(string Status, IReadOnlyList<DeliveryHistoryEventDto> Events);
+
 public record DeliveryTrackingCampaignOptionDto(Guid Id, string Name);
 
 public record DeliveryTrackingQuery(Guid? TenantId, Guid? CampaignId, string? Status, DateTime? FromUtc, DateTime? ToUtc, string? Search, int Page = 1, int PageSize = 50, string? Source = null)
@@ -49,6 +54,10 @@ public interface IPlatformDeliveryTrackingService
     Task<DeliveryTrackingSummaryDto> SummaryAsync(DeliveryTrackingQuery query, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<DeliveryTrackingCampaignOptionDto>> CampaignsAsync(Guid? tenantId, CancellationToken cancellationToken);
+
+    /// <summary>The status steps of one message (Queued, Sent, Delivered, Read, Failed) with their times, or null when it does not exist.
+    /// <paramref name="platform"/> looks the message up among the platform's own notices and chat messages instead of campaign messages.</summary>
+    Task<DeliveryHistoryDto?> HistoryAsync(Guid messageId, bool platform, CancellationToken cancellationToken);
 }
 
 /// <summary>Meta's error codes (stored on the message as "[code] detail") in plain words.</summary>
@@ -356,6 +365,57 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
             query = query.Where(c => c.TenantId == tid);
         return await query.OrderByDescending(c => c.CreatedAt).Take(500)
             .Select(c => new DeliveryTrackingCampaignOptionDto(c.Id, c.Name)).ToListAsync(cancellationToken);
+    }
+
+    public async Task<DeliveryHistoryDto?> HistoryAsync(Guid messageId, bool platform, CancellationToken cancellationToken)
+    {
+        if (platform)
+        {
+            var p = await _context.PlatformConversationMessages.AsNoTracking()
+                .Where(m => m.Id == messageId && m.Direction == MessageDirection.Outbound)
+                .Select(m => new { m.Status, m.ErrorMessage, m.WhatsAppMessageId, m.SentAtUtc, m.DeliveredAtUtc, m.ReadAtUtc, m.FailedAtUtc, m.UpdatedAt })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (p is null)
+                return null;
+            var (_, reason, _, code, raw) = DescribePlatform(p.Status, p.ErrorMessage, p.WhatsAppMessageId);
+            var sent = p.Status == MessageStatus.Queued ? null : (DateTime?)p.SentAtUtc;
+            // A failure recorded before failure times were kept falls back to the last time the row changed.
+            var failedAt = p.FailedAtUtc ?? (p.Status == MessageStatus.Failed ? p.UpdatedAt ?? p.SentAtUtc : null);
+            return BuildHistory(p.Status, p.SentAtUtc, p.Status == MessageStatus.Failed && string.IsNullOrEmpty(p.WhatsAppMessageId) ? null : sent,
+                p.DeliveredAtUtc, p.ReadAtUtc, failedAt, FailureNote(reason, code, raw));
+        }
+
+        var m = await Messages(new DeliveryTrackingQuery(null, null, null, null, null, null), applyStatus: false)
+            .Where(x => x.Id == messageId)
+            .Select(x => new { x.Status, x.FailureReason, x.NextAttemptAt, x.CreatedAt, x.SentAt, x.DeliveredAt, x.ReadAt, x.UpdatedAt })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (m is null)
+            return null;
+        var (_, why, _, errCode, rawReason) = Describe(m.Status, m.FailureReason, m.NextAttemptAt, m.SentAt);
+        var failed = m.Status == MessageStatus.Failed ? m.UpdatedAt ?? m.CreatedAt : (DateTime?)null;
+        return BuildHistory(m.Status, m.CreatedAt, m.SentAt, m.DeliveredAt, m.ReadAt, failed, FailureNote(why, errCode, rawReason));
+    }
+
+    private static string? FailureNote(string? reason, string? code, string? raw)
+        => reason is null ? null : code is null ? reason : $"{reason} (WhatsApp error {code}{(string.IsNullOrWhiteSpace(raw) ? string.Empty : ": " + raw)})";
+
+    /// <summary>Turns the stored times into the ordered steps of a message's life. Pure so it can be tested.
+    /// A step with no recorded time is left out; a Read message that has no Delivered time still shows Delivered at its read time.</summary>
+    public static DeliveryHistoryDto BuildHistory(MessageStatus status, DateTime queuedAt, DateTime? sentAt, DateTime? deliveredAt, DateTime? readAt, DateTime? failedAt, string? failureNote)
+    {
+        static DateTime Utc(DateTime d) => DateTime.SpecifyKind(d, DateTimeKind.Utc);
+        var events = new List<DeliveryHistoryEventDto> { new("Queued", Utc(queuedAt), "Message created in our system") };
+        if (sentAt is { } s)
+            events.Add(new("Sent", Utc(s), "Accepted by WhatsApp"));
+        if (deliveredAt is { } d)
+            events.Add(new("Delivered", Utc(d), "Reached the customer's phone"));
+        else if (readAt is { } rd && status == MessageStatus.Read)
+            events.Add(new("Delivered", Utc(rd), "Reached the customer's phone"));
+        if (readAt is { } r)
+            events.Add(new("Read", Utc(r), "Opened by the customer"));
+        if (status == MessageStatus.Failed && failedAt is { } f)
+            events.Add(new("Failed", Utc(f), failureNote ?? "The message could not be delivered.", IsFailure: true));
+        return new DeliveryHistoryDto(status.ToString(), events.OrderBy(e => e.AtUtc).ToList());
     }
 
     private async Task<Dictionary<Guid, string>> TenantNamesAsync(List<Guid> ids, CancellationToken cancellationToken)
