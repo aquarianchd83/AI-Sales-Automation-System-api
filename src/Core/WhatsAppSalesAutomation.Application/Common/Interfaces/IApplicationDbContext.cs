@@ -193,6 +193,8 @@ public interface IApplicationDbContext
 
     DbSet<PlatformAuditLogEntry> PlatformAuditLogEntries { get; }
 
+    DbSet<ErrorLogEntry> ErrorLogEntries { get; }
+
     DbSet<AiExecution> AiExecutions { get; }
 
     DbSet<Domain.Entities.ProductKnowledge.KnowledgeSource> KnowledgeSources { get; }

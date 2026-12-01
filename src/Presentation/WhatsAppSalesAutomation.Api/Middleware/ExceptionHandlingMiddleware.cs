@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using WhatsAppSalesAutomation.Application.Common.Exceptions;
+using WhatsAppSalesAutomation.Application.ErrorLogs;
 
 namespace WhatsAppSalesAutomation.Api.Middleware;
 
@@ -45,8 +46,14 @@ public class ExceptionHandlingMiddleware
             _ => (StatusCodes.Status500InternalServerError, "An unexpected error occurred.", null)
         };
 
+        // Only unexpected failures get an Error ID: it is shown to the user, written into the log line, and is the key of the row the
+        // Error Logs screen shows - so one code takes support from the toast to the stack trace.
+        string? errorId = null;
         if (statusCode == StatusCodes.Status500InternalServerError)
-            _logger.LogError(exception, "Unhandled exception processing {Method} {Path}", context.Request.Method, context.Request.Path);
+        {
+            errorId = ErrorCodeGenerator.New();
+            _logger.LogError(exception, "Unhandled exception processing {Method} {Path} (Error ID {ErrorId})", context.Request.Method, context.Request.Path, errorId);
+        }
         else
             _logger.LogWarning(exception, "Handled exception ({StatusCode}) processing {Method} {Path}", statusCode, context.Request.Method, context.Request.Path);
 
@@ -56,6 +63,9 @@ public class ExceptionHandlingMiddleware
             Title = title,
             Instance = context.Request.Path
         };
+
+        if (errorId is not null)
+            problemDetails.Extensions["errorId"] = errorId;
 
         if (errors is { Count: > 0 })
             problemDetails.Extensions["errors"] = errors;

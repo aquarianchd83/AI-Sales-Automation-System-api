@@ -194,6 +194,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, Applicati
 
     public DbSet<PlatformAuditLogEntry> PlatformAuditLogEntries => Set<PlatformAuditLogEntry>();
 
+    public DbSet<ErrorLogEntry> ErrorLogEntries => Set<ErrorLogEntry>();
+
     public DbSet<AiExecution> AiExecutions => Set<AiExecution>();
 
     public DbSet<Domain.Entities.ProductKnowledge.KnowledgeSource> KnowledgeSources => Set<Domain.Entities.ProductKnowledge.KnowledgeSource>();
