@@ -21,5 +21,6 @@ public class ErrorLogEntryConfiguration : IEntityTypeConfiguration<ErrorLogEntry
         builder.HasIndex(e => e.ErrorCode).IsUnique();
         builder.HasIndex(e => e.OccurredAtUtc);
         builder.HasIndex(e => e.TenantId);
+        builder.HasIndex(e => e.ResolvedAtUtc);
     }
 }

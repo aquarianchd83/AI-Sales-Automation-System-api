@@ -6,6 +6,8 @@ using WhatsAppSalesAutomation.Domain.Constants;
 
 namespace WhatsAppSalesAutomation.Api.Controllers;
 
+public record ResolveSendIssuesRequest(List<Guid>? Ids);
+
 /// <summary>Platform Admin Console's Send Issues screen: messages that are not going out although nothing crashed, with why and what to do.</summary>
 [ApiController]
 [Route("api/v1/platform/send-issues")]
@@ -33,6 +35,11 @@ public class PlatformSendIssuesController : ControllerBase
     [HttpGet("summary")]
     public async Task<ActionResult<SendIssueSummaryDto>> GetSummary([FromQuery] Guid? tenantId, CancellationToken cancellationToken)
         => Ok(await _issues.GetSummaryAsync(tenantId, cancellationToken));
+
+    /// <summary>Marks these open issues as resolved. They stay closed while the same problem goes on and open again if it clears and then happens again.</summary>
+    [HttpPost("resolve")]
+    public async Task<ActionResult<ResolveResultDto>> Resolve([FromBody] ResolveSendIssuesRequest request, CancellationToken cancellationToken)
+        => Ok(new ResolveResultDto(await _issues.ResolveAsync((request.Ids ?? new List<Guid>()).Take(500).ToList(), cancellationToken)));
 
     /// <summary>Runs the scan now instead of waiting for its schedule. Sends nothing.</summary>
     [HttpPost("scan")]
