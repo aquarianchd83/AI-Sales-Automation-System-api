@@ -12,7 +12,7 @@ public static class ErrorCodeGenerator
 
     public static string New()
     {
-        Span<char> chars = stackalloc char[5];
+        Span<char> chars = stackalloc char[6];
         for (var i = 0; i < chars.Length; i++)
             chars[i] = Alphabet[RandomNumberGenerator.GetInt32(Alphabet.Length)];
         return Prefix + new string(chars);

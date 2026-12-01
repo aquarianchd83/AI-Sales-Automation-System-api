@@ -16,6 +16,18 @@ public class ErrorLogMaskerTests
         Assert.Contains("••••6789", masked);
     }
 
+    [Theory]
+    [InlineData("+1 (415) 555-2671", "415", "2671")]
+    [InlineData("call 415-555-2671 now", "415-555", "2671")]
+    [InlineData("+91 98765 43210", "98765", "3210")]
+    public void Mask_HidesFormattedPhoneNumbers(string text, string hidden, string keptLast)
+    {
+        var masked = ErrorLogMasker.Mask(text);
+
+        Assert.DoesNotContain(hidden, masked);
+        Assert.Contains("••••" + keptLast, masked);
+    }
+
     [Fact]
     public void Mask_HidesEmailsBearerTokensAndSecrets()
     {
@@ -47,7 +59,7 @@ public class ErrorLogMaskerTests
     {
         var codes = Enumerable.Range(0, 50).Select(_ => ErrorCodeGenerator.New()).ToList();
 
-        Assert.All(codes, c => Assert.Matches("^ERR-[2-9A-HJKMNP-Z]{5}$", c));
+        Assert.All(codes, c => Assert.Matches("^ERR-[2-9A-HJKMNP-Z]{6}$", c));
         Assert.True(codes.Distinct().Count() > 1);
     }
 }

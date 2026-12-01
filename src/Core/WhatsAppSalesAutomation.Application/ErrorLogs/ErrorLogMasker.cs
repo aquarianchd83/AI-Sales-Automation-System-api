@@ -8,9 +8,10 @@ namespace WhatsAppSalesAutomation.Application.ErrorLogs;
 /// </summary>
 public static partial class ErrorLogMasker
 {
-    // Phone numbers: 10-13 digits in a row (optionally behind a +country code), or "+91 98765 43210" style. Kept deliberately strict so
-    // timestamps, GUID parts and line numbers are left alone. Keeps the last 4 digits so two numbers can still be told apart.
-    [GeneratedRegex(@"(?<![\w.:\-])(?:\+\d{1,3}[\s\-]?)?\d{10,13}(?![\w])|\+\d{1,3}[\s\-]\d{5}[\s\-]?\d{5}(?![\w])")]
+    // Phone numbers: 10-13 digits in a row (optionally behind a +country code), or the same number written with spaces, dashes, dots and
+    // brackets ("+91 98765 43210", "+1 (415) 555-2671", "415-555-2671"). MaskPhone then checks the digit count, so dates, timestamps,
+    // GUID parts and line numbers are left alone. The last 4 digits are kept so two numbers can still be told apart.
+    [GeneratedRegex(@"(?<![\w.:\-/])(?:\+\d{1,3}[\s\-]?)?\d{10,13}(?![\w])|(?<![\w.:\-/])\+?\(?\d{1,4}\)?(?:[\s\-.]\(?\d{2,5}\)?){2,5}(?![\w])")]
     private static partial Regex PhonePattern();
 
     [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")]
@@ -35,9 +36,16 @@ public static partial class ErrorLogMasker
         return masked;
     }
 
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}")]
+    private static partial Regex DatePrefixPattern();
+
     private static string MaskPhone(Match match)
     {
         var digits = new string(match.Value.Where(char.IsDigit).ToArray());
-        return digits.Length < 10 ? match.Value : "••••" + digits[^4..];
+        // Too short or too long for a phone number, or a date like "2026-11-30 21": not a phone number.
+        if (digits.Length is < 10 or > 15 || DatePrefixPattern().IsMatch(match.Value))
+            return match.Value;
+
+        return "••••" + digits[^4..];
     }
 }

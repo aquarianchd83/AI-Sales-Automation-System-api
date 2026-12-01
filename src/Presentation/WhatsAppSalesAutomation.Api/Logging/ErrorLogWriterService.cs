@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
+using WhatsAppSalesAutomation.Application.ErrorLogs;
 using WhatsAppSalesAutomation.Domain.Entities.Platform;
 
 namespace WhatsAppSalesAutomation.Api.Logging;
@@ -17,7 +18,6 @@ public class ErrorLogWriterService : BackgroundService
     private readonly ErrorLogQueue _queue;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IConfiguration _configuration;
-    private DateTime _lastPurgeUtc = DateTime.MinValue;
 
     public ErrorLogWriterService(ErrorLogQueue queue, IServiceScopeFactory scopeFactory, IConfiguration configuration)
     {
@@ -26,7 +26,11 @@ public class ErrorLogWriterService : BackgroundService
         _configuration = configuration;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    // The purge has its own timer: it must run even when no error arrives for days, or old rows (stack traces included) would linger.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(WriteLoopAsync(stoppingToken), PurgeLoopAsync(stoppingToken));
+
+    private async Task WriteLoopAsync(CancellationToken stoppingToken)
     {
         var batch = new List<ErrorLogEntry>(MaxBatch);
         try
@@ -38,8 +42,26 @@ public class ErrorLogWriterService : BackgroundService
                     batch.Add(entry);
 
                 await SaveAsync(batch, stoppingToken);
-                await PurgeIfDueAsync(stoppingToken);
             }
+        }
+        catch (OperationCanceledException)
+        {
+            // Shutting down.
+        }
+    }
+
+    private async Task PurgeLoopAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            // A minute after start, so the purge never competes with start-up, then once a day.
+            await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+            using var timer = new PeriodicTimer(PurgeEvery);
+            do
+            {
+                await PurgeAsync(stoppingToken);
+            }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException)
         {
@@ -53,8 +75,19 @@ public class ErrorLogWriterService : BackgroundService
         {
             using var scope = _scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+
+            // The Error ID is the table's unique key. A code that is already taken (rare, but it grows likelier as rows pile up) gets a fresh
+            // one, so one clash can never make the whole batch fail and lose the other errors.
+            var codes = batch.Select(e => e.ErrorCode).ToList();
+            var used = (await db.ErrorLogEntries.AsNoTracking().Where(e => codes.Contains(e.ErrorCode)).Select(e => e.ErrorCode).ToListAsync(cancellationToken))
+                .ToHashSet();
             foreach (var entry in batch)
+            {
+                while (!used.Add(entry.ErrorCode))
+                    entry.ErrorCode = ErrorCodeGenerator.New();
                 db.ErrorLogEntries.Add(entry);
+            }
+
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (OperationCanceledException)
@@ -68,12 +101,8 @@ public class ErrorLogWriterService : BackgroundService
         }
     }
 
-    private async Task PurgeIfDueAsync(CancellationToken cancellationToken)
+    private async Task PurgeAsync(CancellationToken cancellationToken)
     {
-        if (DateTime.UtcNow - _lastPurgeUtc < PurgeEvery)
-            return;
-
-        _lastPurgeUtc = DateTime.UtcNow;
         try
         {
             var days = Math.Max(_configuration.GetValue("ErrorLogs:RetentionDays", 30), 7);
