@@ -741,6 +741,40 @@ public sealed class PlatformWhatsAppTests : IDisposable
     }
 
     [Fact]
+    public async Task Frontend_and_backend_urls_are_saved_for_the_platform_without_a_trailing_slash_and_kept_when_not_resent()
+    {
+        var store = new MemoryStore();
+        var service = new PlatformWhatsAppSettingsService(store, new UpdatePlatformWhatsAppSettingsRequestValidator(), _sender);
+
+        var saved = await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "", "", null, "v19.0", "",
+            FrontendUrl: " https://login.aisaarthi.in/ ", BackendUrl: "https://api.aisaarthi.in/"), null);
+        Assert.Equal("https://login.aisaarthi.in", saved.FrontendUrl);
+        Assert.Equal("https://api.aisaarthi.in", saved.BackendUrl);
+        Assert.Equal("https://login.aisaarthi.in", store.Rows[PlatformWhatsAppSettingsService.FrontendUrlKey]);
+        Assert.Equal("https://api.aisaarthi.in", store.Rows[PlatformWhatsAppSettingsService.BackendUrlKey]);
+
+        var kept = await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "", "", null, "v19.0", ""), null);
+        Assert.Equal("https://api.aisaarthi.in", kept.BackendUrl);
+
+        var cleared = await service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "", "", null, "v19.0", "", BackendUrl: ""), null);
+        Assert.Equal(string.Empty, cleared.BackendUrl);
+        Assert.Equal("https://login.aisaarthi.in", cleared.FrontendUrl);
+    }
+
+    [Theory]
+    [InlineData("http://api.aisaarthi.in")]
+    [InlineData("api.aisaarthi.in")]
+    [InlineData("https://api.aisaarthi.in/api/v1")]
+    [InlineData("https://api.aisaarthi.in/?x=1")]
+    public async Task A_frontend_or_backend_url_that_is_not_a_plain_https_site_address_is_refused(string url)
+    {
+        var service = new PlatformWhatsAppSettingsService(new MemoryStore(), new UpdatePlatformWhatsAppSettingsRequestValidator(), _sender);
+
+        await Assert.ThrowsAsync<ValidationException>(() => service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "", "", null, "v19.0", "", BackendUrl: url), null));
+        await Assert.ThrowsAsync<ValidationException>(() => service.UpdateAsync(new UpdatePlatformWhatsAppSettingsRequest(true, "", "", null, "v19.0", "", FrontendUrl: url), null));
+    }
+
+    [Fact]
     public async Task Test_and_live_numbers_are_kept_apart_and_switching_never_changes_either()
     {
         var store = new MemoryStore();

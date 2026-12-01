@@ -23,7 +23,9 @@ public record PlatformWhatsAppSettingsDto(
     string ActiveMode = "test",
     PlatformWhatsAppSlotDto? Test = null,
     PlatformWhatsAppSlotDto? Live = null,
-    bool EmbeddedSignupEnabled = true);
+    bool EmbeddedSignupEnabled = true,
+    string FrontendUrl = "",
+    string BackendUrl = "");
 
 /// <summary>One mode's saved number. The access token and app secret only come back as "stored?" plus the last four characters.</summary>
 public record PlatformWhatsAppSlotDto(
@@ -73,7 +75,9 @@ public record UpdatePlatformWhatsAppSettingsRequest(
     string? MetaAppSecret = null,
     string? EmbeddedSignupConfigId = null,
     string? WebhookVerifyToken = null,
-    bool? EmbeddedSignupEnabled = null);
+    bool? EmbeddedSignupEnabled = null,
+    string? FrontendUrl = null,
+    string? BackendUrl = null);
 
 public record SendPlatformWhatsAppTestRequest(string To);
 
@@ -168,6 +172,10 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
     public const string AppSecretKey = "PlatformWhatsApp:AppSecret";
     public const string DisplayPhoneNumberKey = "PlatformWhatsApp:DisplayPhoneNumber";
     public const string EmbeddedSignupEnabledKey = "WhatsApp:EmbeddedSignupEnabled";
+    /// <summary>Where users open the app. The same key the Email settings use for links in emails, so there is one saved Frontend URL.</summary>
+    public const string FrontendUrlKey = "App:PublicUrl";
+    /// <summary>The public address of this API. The webhook address for Meta is built from it.</summary>
+    public const string BackendUrlKey = "App:BackendUrl";
     public const string ApiVersionKey = "PlatformWhatsApp:ApiVersion";
     public const string ApiBaseUrlKey = "PlatformWhatsApp:ApiBaseUrl";
 
@@ -246,6 +254,12 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
                 values[PlatformWhatsAppModes.MetaFlatKey(field)] = value;
         if (request.EmbeddedSignupEnabled is not null)
             values[EmbeddedSignupEnabledKey] = request.EmbeddedSignupEnabled.Value ? "true" : "false";
+
+        // Platform-wide addresses. null keeps the saved one, "" clears it. Never a trailing slash.
+        if (request.FrontendUrl is not null)
+            values[FrontendUrlKey] = request.FrontendUrl.Trim().TrimEnd('/');
+        if (request.BackendUrl is not null)
+            values[BackendUrlKey] = request.BackendUrl.Trim().TrimEnd('/');
 
         values[EnabledKey] = request.Enabled ? "true" : "false";
         values[ApiVersionKey] = string.IsNullOrWhiteSpace(request.ApiVersion) ? DefaultApiVersion : request.ApiVersion.Trim();
@@ -358,7 +372,8 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
             configured, configured && waba.Length > 0,
             active["AppSecret"].Length > 0, Mask(active["AppSecret"]), active["DisplayPhoneNumber"],
             activeMode, ToSlotDto(stored, PlatformWhatsAppModes.Test), ToSlotDto(stored, PlatformWhatsAppModes.Live),
-            !string.Equals(Get(stored, EmbeddedSignupEnabledKey), "false", StringComparison.OrdinalIgnoreCase));
+            !string.Equals(Get(stored, EmbeddedSignupEnabledKey), "false", StringComparison.OrdinalIgnoreCase),
+            Get(stored, FrontendUrlKey).TrimEnd('/'), Get(stored, BackendUrlKey).TrimEnd('/'));
     }
 
     private static string? Mask(string value) =>
@@ -391,12 +406,23 @@ public class UpdatePlatformWhatsAppSettingsRequestValidator : AbstractValidator<
         RuleFor(x => x.DisplayPhoneNumber).Must(v => string.IsNullOrWhiteSpace(v) || Common.PhoneNumberNormalizer.TryNormalize(v, out _))
             .WithMessage("Enter the platform's WhatsApp number with the country code, for example +919876543210.");
 
+        RuleFor(x => x.FrontendUrl).Must(v => v is null || v.Trim().Length == 0 || IsSiteAddress(v.Trim()))
+            .WithMessage("Frontend URL must be the website address starting with https://, for example https://login.aisaarthi.in (no page path).");
+        RuleFor(x => x.BackendUrl).Must(v => v is null || v.Trim().Length == 0 || IsSiteAddress(v.Trim()))
+            .WithMessage("Backend URL must be the API address starting with https://, for example https://api.aisaarthi.in (no page path).");
+
         RuleFor(x => x.ApiVersion).NotNull().Must(v => v is not null && (v.Trim().Length == 0 || Version.IsMatch(v.Trim())))
             .WithMessage("API version looks like v19.0.");
 
         RuleFor(x => x.ApiBaseUrl).NotNull().Must(v => v is not null && (v.Trim().Length == 0 || IsHttps(v.Trim())))
             .WithMessage("API address must be an https address.");
     }
+
+    /// <summary>https://host[:port] with nothing after it (a lone trailing slash is fine). http is only accepted for a local machine.</summary>
+    private static bool IsSiteAddress(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
+        && uri.PathAndQuery == "/" && string.IsNullOrEmpty(uri.Fragment) && string.IsNullOrEmpty(uri.UserInfo);
 
     private static bool IsHttps(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;

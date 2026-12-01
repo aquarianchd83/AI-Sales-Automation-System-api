@@ -211,6 +211,7 @@ public static class AppSettingCatalog
         // How the platform reaches people for sign-in (password reset, verification). Managed on the Platform Admin Console's
         // Authentication Delivery page (PlatformDeliverySettingsService) and live only in this table. All are live: the
         // senders read them through IOptionsSnapshot.
+        new("App:BackendUrl", "App", IsSecret: false, Description: "This API's public address (e.g. https://api.aisaarthi.in). The webhook address shown for Meta is built from it. Set on the Platform WhatsApp page."),
         new("App:PublicUrl", "App", IsSecret: false, Description: "The web app's public address, used for links in emails. Never taken from a request."),
         new("Email:Smtp:Host", "Email", IsSecret: false, Description: "SMTP server. Empty means the platform sends no email."),
         new("Email:Smtp:Port", "Email", IsSecret: false),
