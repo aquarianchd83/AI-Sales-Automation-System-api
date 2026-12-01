@@ -46,6 +46,7 @@ public sealed class MessageTemplateHeaderImageTests : IDisposable
         {
             nameof(IWhatsAppService.CreateMessageTemplateAsync) => Record(_created, args![0], "meta-tpl-1"),
             nameof(IWhatsAppService.UpdateMessageTemplateAsync) => Record(_updated, args![1], "meta-tpl-1"),
+            nameof(IWhatsAppService.GetTemplateListAsync) => Task.FromResult(new WhatsAppTemplateList(Array.Empty<WhatsAppRemoteTemplate>(), true)),
             nameof(IWhatsAppService.GetMessageTemplatesAsync) => Task.FromResult<IReadOnlyList<WhatsAppRemoteTemplate>>(Array.Empty<WhatsAppRemoteTemplate>()),
             _ => throw new NotImplementedException(m.Name),
         });

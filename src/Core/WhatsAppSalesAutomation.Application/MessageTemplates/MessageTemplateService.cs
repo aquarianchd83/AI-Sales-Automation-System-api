@@ -268,15 +268,8 @@ public class MessageTemplateService : IMessageTemplateService
         return await ToDtoAsync(template, cancellationToken);
     }
 
-    public async Task<TemplateSyncResultDto> SyncWithMetaAsync(CancellationToken cancellationToken = default)
-    {
-        var (pushCandidateCount, createdCount, updatedContentCount, pushFailures) = await PushToMetaAsync(null, cancellationToken);
-        var (remoteCount, matchedCount, statusUpdatedCount, unmatched) = await PullFromMetaAsync(null, cancellationToken);
-
-        return new TemplateSyncResultDto(
-            pushCandidateCount, createdCount, updatedContentCount, pushFailures,
-            remoteCount, matchedCount, statusUpdatedCount, unmatched);
-    }
+    public async Task<TemplateSyncResultDto> SyncWithMetaAsync(CancellationToken cancellationToken = default) =>
+        await SyncCoreAsync(null, cancellationToken);
 
     /// <summary>Same push-then-pull cycle as SyncWithMetaAsync, scoped to a single template - the
     /// per-row "Sync" button. Runs the push phase even if the template is inactive (an explicit,
@@ -285,18 +278,104 @@ public class MessageTemplateService : IMessageTemplateService
     /// the pull phase to immediately reflect Meta's resulting status.</summary>
     public async Task<MessageTemplateSyncOneResultDto> SyncOneAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var template = await FindOrThrowAsync(id, cancellationToken);
+        await FindOrThrowAsync(id, cancellationToken);
 
-        var (_, _, _, pushFailures) = await PushToMetaAsync(id, cancellationToken);
-        await PullFromMetaAsync(id, cancellationToken);
+        var result = await SyncCoreAsync(id, cancellationToken);
 
-        // Re-fetch: both phases may have mutated this row (tracked by the same DbContext, so no
+        // Re-fetch: the phases may have mutated this row (tracked by the same DbContext, so no
         // extra query is strictly needed, but re-reading keeps this resilient to either phase
         // detaching/reloading the entity in the future).
         var refreshed = await FindOrThrowAsync(id, cancellationToken);
-        var pushError = pushFailures.FirstOrDefault(f => f.TemplateId == id)?.ErrorMessage;
+        var pushError = result.NotConnectedReason
+            ?? result.ReadError
+            ?? result.PushFailures.FirstOrDefault(f => f.TemplateId == id)?.ErrorMessage;
 
         return new MessageTemplateSyncOneResultDto(await ToDtoAsync(refreshed, cancellationToken), pushError);
+    }
+
+    /// <summary>
+    /// One sync, always against the account the tenant has connected RIGHT NOW (the connection is read afresh for every call):
+    /// 1. Read Meta's list. If the tenant has no Meta connection, or Meta refuses to give the list (expired token, wrong account id), the run
+    ///    stops with that reason and changes nothing - an unread list must never be taken for "Meta has none of these", and a simulated
+    ///    connection must never hand out made-up Meta ids.
+    /// 2. Reconcile: a template Meta already holds under the same name and language is adopted; one we hold a Meta id for but the connected
+    ///    account does not have (deleted there, or another account was connected since) is reset to "not on Meta" - otherwise its old id and old
+    ///    Approved status would stay for ever, the push below would skip it as already created, and Sync would report success while Meta holds nothing.
+    /// 3. Push: create what is not on Meta, send edited wording for what is.
+    /// 4. Read Meta's list again (only if step 3 changed something) and take its review status and category.
+    /// </summary>
+    private async Task<TemplateSyncResultDto> SyncCoreAsync(Guid? onlyTemplateId, CancellationToken cancellationToken)
+    {
+        var list = await _whatsApp.GetTemplateListAsync(cancellationToken);
+        if (!list.Connected)
+            return Stopped(notConnected: list.NotConnectedReason ?? "This account is not connected to WhatsApp on Meta.", readError: null);
+        if (list.Error is not null)
+            return Stopped(notConnected: null, readError: list.Error);
+
+        var scope = _context.MessageTemplates.AsQueryable();
+        if (onlyTemplateId is { } id)
+            scope = scope.Where(t => t.Id == id);
+        var local = await scope.ToListAsync(cancellationToken);
+
+        var missing = ReconcileWithMeta(local, list.Templates, t => onlyTemplateId is not null || t.IsActive);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        var (pushCandidateCount, createdCount, updatedContentCount, pushFailures) = await PushToMetaAsync(onlyTemplateId, cancellationToken);
+
+        var remote = list.Templates;
+        string? readBackError = null;
+        if (createdCount + updatedContentCount > 0)
+        {
+            // The list read before the push is stale for what was just sent (an edited Approved template is back in review), so if the fresh
+            // read fails, apply no status at all rather than the old one - the next sync or the hourly job picks it up.
+            var after = await _whatsApp.GetTemplateListAsync(cancellationToken);
+            if (after.Connected && after.Error is null)
+                remote = after.Templates;
+            else
+            {
+                readBackError = after.Error ?? after.NotConnectedReason ?? "unknown reason";
+            }
+        }
+
+        var (remoteCount, matchedCount, statusUpdatedCount, unmatched) = readBackError is not null
+            ? (0, 0, 0, (IReadOnlyList<string>)Array.Empty<string>())
+            : await PullFromMetaAsync(remote, onlyTemplateId, cancellationToken);
+
+        return new TemplateSyncResultDto(
+            pushCandidateCount, createdCount, updatedContentCount, pushFailures,
+            remoteCount, matchedCount, statusUpdatedCount, unmatched,
+            missing, true, null, readBackError is null ? null : $"Sent to WhatsApp, but its review status could not be read back: {readBackError}");
+    }
+
+    private static TemplateSyncResultDto Stopped(string? notConnected, string? readError) =>
+        new(0, 0, 0, Array.Empty<TemplatePushFailureDto>(), 0, 0, 0, Array.Empty<string>(), 0,
+            Connected: notConnected is null, NotConnectedReason: notConnected,
+            ReadError: readError is null ? null : $"Could not read the templates on your WhatsApp account: {readError}");
+
+    private static WhatsAppRemoteTemplate? FindRemote(MessageTemplate template, IReadOnlyList<WhatsAppRemoteTemplate> remote) =>
+        remote.FirstOrDefault(r => string.Equals(template.WhatsAppTemplateName, r.Name, StringComparison.OrdinalIgnoreCase)
+                                   && string.Equals(template.Language, r.Language, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Step 2 of a sync. Returns how many templates had a Meta id the connected account does not know.</summary>
+    private static int ReconcileWithMeta(IReadOnlyList<MessageTemplate> local, IReadOnlyList<WhatsAppRemoteTemplate> remote, Func<MessageTemplate, bool> counts)
+    {
+        var missing = 0;
+        foreach (var template in local)
+        {
+            var match = FindRemote(template, remote);
+            if (match is not null || template.MetaTemplateId is null)
+                continue; // On Meta (adopted by the pull) or never sent (created by the push).
+
+            // An id Meta does not have: whatever status we held was not this account's. Start over as a new template.
+            template.MetaTemplateId = null;
+            template.LastPushedBodyText = null;
+            template.HeaderOnMeta = false;
+            template.WhatsAppTemplateStatus = WhatsAppTemplateStatus.Pending;
+            if (counts(template))
+                missing++;
+        }
+
+        return missing;
     }
 
     /// <summary>Phase 1 of SyncWithMetaAsync - see IMessageTemplateService.SyncWithMetaAsync's doc
@@ -386,9 +465,8 @@ public class MessageTemplateService : IMessageTemplateService
     /// the remote list is still fetched in full (Meta has no single-template-by-name lookup that's
     /// cheaper than the list call), but only that one row can be updated locally.</summary>
     private async Task<(int RemoteCount, int MatchedCount, int StatusUpdatedCount, IReadOnlyList<string> Unmatched)> PullFromMetaAsync(
-        Guid? onlyTemplateId, CancellationToken cancellationToken)
+        IReadOnlyList<WhatsAppRemoteTemplate> remoteTemplates, Guid? onlyTemplateId, CancellationToken cancellationToken)
     {
-        var remoteTemplates = await _whatsApp.GetMessageTemplatesAsync(cancellationToken);
         if (remoteTemplates.Count == 0)
             return (0, 0, 0, Array.Empty<string>());
 

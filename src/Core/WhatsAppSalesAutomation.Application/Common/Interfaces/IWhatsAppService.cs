@@ -46,6 +46,15 @@ public interface IWhatsAppService
     Task<IReadOnlyList<WhatsAppRemoteTemplate>> GetMessageTemplatesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Like <see cref="GetMessageTemplatesAsync"/>, but never mistakes "could not ask Meta" for "Meta has none":
+    /// says whether the tenant has a connected Meta account at all, and why the list could not be read (expired token,
+    /// wrong account id). A caller that decides a template is "not on Meta" must decide it only from a list that was
+    /// really read. Always reads the tenant's CURRENTLY saved connection, never a remembered one.
+    /// </summary>
+    async Task<WhatsAppTemplateList> GetTemplateListAsync(CancellationToken cancellationToken = default) =>
+        new(await GetMessageTemplatesAsync(cancellationToken), true);
+
+    /// <summary>
     /// Registers a brand-new template with Meta - the first half of MessageTemplateSyncJob's push
     /// direction (local Campaign template is authoritative; this and UpdateMessageTemplateAsync are
     /// how its content actually reaches Meta, rather than a human recreating it by hand in Meta's own
@@ -106,3 +115,14 @@ public record WhatsAppTemplateHeaderImage(string FileName, string ContentType, b
 /// A failure is a normal, expected outcome (an invalid template name, a policy violation) - not every
 /// caller needs to treat it as exceptional, hence a result record rather than a thrown exception.</summary>
 public record WhatsAppTemplateSubmitResult(bool Success, string? MetaTemplateId, string? Status, string? ErrorMessage);
+
+
+/// <summary>What Meta holds for the connected WhatsApp Business Account. <paramref name="Connected"/> is false when this tenant has no
+/// Meta connection (not connected yet, or using the QR connection), <paramref name="NotConnectedReason"/> then says so in plain words.
+/// <paramref name="Error"/> is set when the account is connected but Meta refused to give the list.</summary>
+public record WhatsAppTemplateList(
+    IReadOnlyList<WhatsAppRemoteTemplate> Templates, bool Connected, string? Error = null, string? NotConnectedReason = null)
+{
+    public static WhatsAppTemplateList NotConnected(string reason) =>
+        new(Array.Empty<WhatsAppRemoteTemplate>(), false, null, reason);
+}

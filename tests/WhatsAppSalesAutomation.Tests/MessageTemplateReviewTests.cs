@@ -119,8 +119,8 @@ public sealed class MessageTemplateCategorySyncTests : IDisposable
 
     private MessageTemplateService Service()
     {
-        var whatsApp = Fake.Of<IWhatsAppService>((m, _) => m.Name == nameof(IWhatsAppService.GetMessageTemplatesAsync)
-            ? Task.FromResult<IReadOnlyList<WhatsAppRemoteTemplate>>(new[] { new WhatsAppRemoteTemplate("m1", "create_template_from_portal", "en", _remoteStatus, _remoteCategory) })
+        var whatsApp = Fake.Of<IWhatsAppService>((m, _) => m.Name == nameof(IWhatsAppService.GetTemplateListAsync)
+            ? Task.FromResult(new WhatsAppTemplateList(new[] { new WhatsAppRemoteTemplate("m1", "create_template_from_portal", "en", _remoteStatus, _remoteCategory) }, true))
             : throw new NotImplementedException(m.Name));
         return new MessageTemplateService(_db, whatsApp, null!, null!, null!, notifier: _notices);
     }

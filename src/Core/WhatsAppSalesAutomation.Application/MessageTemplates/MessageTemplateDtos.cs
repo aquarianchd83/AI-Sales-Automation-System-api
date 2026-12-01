@@ -67,6 +67,10 @@ public record ReviewMessageTemplateRequest(string Status);
 /// pull (Meta -&gt; local, status only). Local Campaign templates are authoritative for name/body/
 /// category throughout - Meta is never the source of truth for what a template says, only for
 /// whether it has been reviewed and approved.
+/// <para><c>MissingOnMetaCount</c>: templates this system believed were on Meta (they held a Meta id) that the connected WhatsApp Business Account
+/// does not have - deleted there, or the tenant connected another account since. They are reset to "not on Meta" and sent again in the same run.
+/// <c>Connected</c> false (<c>NotConnectedReason</c>) or <c>ReadError</c> set means Meta was never asked or would not answer, so NOTHING was
+/// changed - never to be read as "everything is synced".</para>
 /// </summary>
 public record TemplateSyncResultDto(
     int PushCandidateCount,
@@ -76,7 +80,11 @@ public record TemplateSyncResultDto(
     int RemoteTemplateCount,
     int MatchedCount,
     int StatusUpdatedCount,
-    IReadOnlyList<string> UnmatchedRemoteTemplateNames);
+    IReadOnlyList<string> UnmatchedRemoteTemplateNames,
+    int MissingOnMetaCount = 0,
+    bool Connected = true,
+    string? NotConnectedReason = null,
+    string? ReadError = null);
 
 /// <summary>One local template Meta rejected during the push phase - e.g. an invalid name format
 /// (Meta requires lowercase letters/digits/underscores only) or a policy violation. Reported, not
