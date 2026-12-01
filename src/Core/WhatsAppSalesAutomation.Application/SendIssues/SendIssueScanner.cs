@@ -178,7 +178,7 @@ public class SendIssueScanner : ISendIssueScanner
 
     private async Task DropOldAsync(DateTime before, CancellationToken cancellationToken)
     {
-        var old = await _context.SendIssues.Where(i => i.ResolvedAtUtc != null && i.ResolvedAtUtc < before)
+        var old = await _context.SendIssues.Where(i => i.ResolvedAtUtc != null && !i.ResolvedManually && i.ResolvedAtUtc < before)
             .Take(MaxPerRun).ToListAsync(cancellationToken);
         if (old.Count == 0)
             return;
