@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using WhatsAppSalesAutomation.Application.Common.Exceptions;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using WhatsAppSalesAutomation.Application.Credits;
+using WhatsAppSalesAutomation.Application.SocialAds;
 using WhatsAppSalesAutomation.Domain.Enums;
 
 namespace WhatsAppSalesAutomation.Application.Platform;
@@ -12,6 +13,10 @@ namespace WhatsAppSalesAutomation.Application.Platform;
 public record PlatformFeatureSwitchDto(PlatformFeature Feature, string Label, string Description, bool Published, DateTime? UpdatedAtUtc);
 
 public record SetFeaturePublishedRequest(bool Published);
+
+/// <summary>The platform-wide Meta Ads switch (see <see cref="MetaAdsSwitch"/>), shown beside the features on the Features page. It is not a plan
+/// feature: no plan includes or excludes it, it is simply on or off for everyone.</summary>
+public record MetaAdsSwitchDto(bool Enabled, DateTime? UpdatedAtUtc);
 
 /// <summary>
 /// The platform-wide publish switch of each <see cref="PlatformFeature"/>. A feature is published unless a row says otherwise, so a new feature
@@ -44,6 +49,10 @@ public interface IPlatformFeatureSwitchService
     Task<IReadOnlyList<PlatformFeatureSwitchDto>> GetAllAsync(CancellationToken cancellationToken = default);
 
     Task<PlatformFeatureSwitchDto> SetPublishedAsync(PlatformFeature feature, bool published, Guid? updatedByUserId, CancellationToken cancellationToken = default);
+
+    MetaAdsSwitchDto GetMetaAds();
+
+    Task<MetaAdsSwitchDto> SetMetaAdsAsync(bool enabled, Guid? updatedByUserId, CancellationToken cancellationToken = default);
 }
 
 public class PlatformFeatureSwitchService : IPlatformFeatureSwitchService
@@ -85,6 +94,28 @@ public class PlatformFeatureSwitchService : IPlatformFeatureSwitchService
         // The store has reloaded IConfiguration, but answer from what was just written rather than depend on the reload having reached this scope.
         var info2 = PlatformFeatureCatalog.For(feature);
         return new PlatformFeatureSwitchDto(feature, info2.Label, info2.Description, published, _dateTime.UtcNow);
+    }
+
+    public MetaAdsSwitchDto GetMetaAds()
+    {
+        DateTime? at = DateTime.TryParse(_configuration[MetaAdsSwitch.UpdatedKey], null,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var parsed) ? DateTime.SpecifyKind(parsed, DateTimeKind.Utc) : null;
+        return new MetaAdsSwitchDto(MetaAdsSwitch.IsEnabled(_configuration), at);
+    }
+
+    public async Task<MetaAdsSwitchDto> SetMetaAdsAsync(bool enabled, Guid? updatedByUserId, CancellationToken cancellationToken = default)
+    {
+        var now = _dateTime.UtcNow;
+        // Only an "off" switch keeps a row: switching on removes it, which is the same as never having been switched.
+        var rows = new Dictionary<string, string?>();
+        if (!enabled)
+        {
+            rows[MetaAdsSwitch.Key] = "false";
+            rows[MetaAdsSwitch.UpdatedKey] = now.ToString("O");
+        }
+
+        await _store.ReplacePrefixesAsync(rows, new[] { MetaAdsSwitch.KeyPrefix }, updatedByUserId, cancellationToken);
+        return new MetaAdsSwitchDto(enabled, now);
     }
 
     private PlatformFeatureSwitchDto Map(PlatformFeatureInfo info)

@@ -88,6 +88,12 @@ public class ReportsController : ControllerBase
     /// </summary>
     [HttpGet("revenue/marketing-comparison")]
     public async Task<ActionResult<MarketingComparisonDto>> MarketingComparison(
+        [FromServices] Microsoft.Extensions.Configuration.IConfiguration configuration,
         [FromQuery] int months = ReportService.DefaultMonths, CancellationToken cancellationToken = default)
-        => Ok(await _marketing.GetAsync(months, cancellationToken));
+    {
+        // Meta Ads switched off by the platform: the comparison is gone from the report, not an error. No content, so the screen shows nothing.
+        if (!MetaAdsSwitch.IsEnabled(configuration))
+            return NoContent();
+        return Ok(await _marketing.GetAsync(months, cancellationToken));
+    }
 }

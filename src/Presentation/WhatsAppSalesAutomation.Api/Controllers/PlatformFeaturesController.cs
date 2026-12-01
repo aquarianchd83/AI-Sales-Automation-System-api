@@ -30,6 +30,24 @@ public class PlatformFeaturesController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<PlatformFeatureSwitchDto>>> GetAll(CancellationToken cancellationToken)
         => Ok(await _switches.GetAllAsync(cancellationToken));
 
+    /// <summary>The Meta Ads switch: whether tenants can connect Facebook / Instagram ads at all.</summary>
+    [HttpGet("meta-ads")]
+    public ActionResult<MetaAdsSwitchDto> GetMetaAds() => Ok(_switches.GetMetaAds());
+
+    [HttpPut("meta-ads")]
+    public async Task<ActionResult<MetaAdsSwitchDto>> SetMetaAds([FromBody] SetMetaAdsEnabledRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _switches.SetMetaAdsAsync(request.Enabled, _currentUser.UserId, cancellationToken);
+
+        await _auditService.LogAsync(
+            _currentUser.UserId ?? throw new InvalidOperationException("No authenticated user."), _currentUser.Email ?? string.Empty,
+            request.Enabled ? PlatformAuditActions.FeaturePublished : PlatformAuditActions.FeatureUnpublished,
+            details: $"Meta Ads {(request.Enabled ? "switched on" : "switched off")} for all tenants",
+            cancellationToken: cancellationToken);
+
+        return Ok(result);
+    }
+
     /// <summary>Takes effect on the next request, no restart.</summary>
     [HttpPut("{feature}")]
     public async Task<ActionResult<PlatformFeatureSwitchDto>> SetPublished(PlatformFeature feature, [FromBody] SetFeaturePublishedRequest request, CancellationToken cancellationToken)
@@ -45,3 +63,5 @@ public class PlatformFeaturesController : ControllerBase
         return Ok(result);
     }
 }
+
+public record SetMetaAdsEnabledRequest(bool Enabled);

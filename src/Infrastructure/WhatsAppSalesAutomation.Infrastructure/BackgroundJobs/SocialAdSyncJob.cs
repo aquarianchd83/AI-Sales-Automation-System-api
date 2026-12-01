@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using WhatsAppSalesAutomation.Application.SocialAds;
 
@@ -10,15 +11,21 @@ public class SocialAdSyncJob
 {
     private readonly ISocialAdSyncService _sync;
     private readonly ILogger<SocialAdSyncJob> _logger;
+    private readonly IConfiguration? _configuration;
 
-    public SocialAdSyncJob(ISocialAdSyncService sync, ILogger<SocialAdSyncJob> logger)
+    public SocialAdSyncJob(ISocialAdSyncService sync, ILogger<SocialAdSyncJob> logger, IConfiguration? configuration = null)
     {
         _sync = sync;
         _logger = logger;
+        _configuration = configuration;
     }
 
     public async Task RunAsync()
     {
+        // The platform admin switched Meta Ads off: nothing is pulled until it is switched back on.
+        if (!MetaAdsSwitch.IsEnabled(_configuration))
+            return;
+
         try
         {
             var synced = await _sync.SyncAllAsync();
