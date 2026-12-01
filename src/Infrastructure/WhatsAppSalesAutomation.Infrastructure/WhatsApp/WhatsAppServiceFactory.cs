@@ -159,7 +159,7 @@ public class WhatsAppServiceFactory : IWhatsAppService
 
         var credentials = await _configProvider.GetForCurrentTenantAsync(cancellationToken);
         if (credentials is null)
-            return WhatsAppTemplateList.NotConnected("This account is not connected to a WhatsApp Business Account on Meta yet.");
+            return WhatsAppTemplateList.NotConnected("WhatsApp is disconnected: this account is not connected to a WhatsApp Business Account on Meta.");
 
         var (templates, error) = await _metaClient.TryGetMessageTemplatesAsync(credentials, cancellationToken);
         return new WhatsAppTemplateList(templates, true, error);

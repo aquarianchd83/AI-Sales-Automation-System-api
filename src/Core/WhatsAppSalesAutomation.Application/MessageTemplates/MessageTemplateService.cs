@@ -350,7 +350,7 @@ public class MessageTemplateService : IMessageTemplateService
     private static TemplateSyncResultDto Stopped(string? notConnected, string? readError) =>
         new(0, 0, 0, Array.Empty<TemplatePushFailureDto>(), 0, 0, 0, Array.Empty<string>(), 0,
             Connected: notConnected is null, NotConnectedReason: notConnected,
-            ReadError: readError is null ? null : $"Could not read the templates on your WhatsApp account: {readError}");
+            ReadError: readError is null ? null : $"WhatsApp could not be reached, so templates could not be checked. This usually means WhatsApp is disconnected or its access has expired. Details from Meta: {readError}");
 
     private static WhatsAppRemoteTemplate? FindRemote(MessageTemplate template, IReadOnlyList<WhatsAppRemoteTemplate> remote) =>
         remote.FirstOrDefault(r => string.Equals(template.WhatsAppTemplateName, r.Name, StringComparison.OrdinalIgnoreCase)
