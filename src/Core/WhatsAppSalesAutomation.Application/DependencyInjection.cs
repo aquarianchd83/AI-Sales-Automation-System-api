@@ -279,6 +279,7 @@ public static class DependencyInjection
         services.AddScoped<IPlatformTicketService, PlatformTicketService>();
         services.AddScoped<IPlatformConversationService, PlatformConversationService>();
         services.AddScoped<IPlatformDeliveryTrackingService, PlatformDeliveryTrackingService>();
+        services.AddScoped<IPlatformMessageLog, PlatformMessageLog>();
         services.AddScoped<IPlatformSetupAlerts, PlatformSetupAlerts>();
         services.AddScoped<ITenantJobProvisioner, TenantJobProvisioner>();
 

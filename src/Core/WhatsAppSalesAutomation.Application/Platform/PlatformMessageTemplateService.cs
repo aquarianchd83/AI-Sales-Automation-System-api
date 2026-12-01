@@ -79,14 +79,17 @@ public class PlatformMessageTemplateService : IPlatformMessageTemplateService
     private readonly IPlatformWhatsAppSender _sender;
     private readonly IMediaStorageService _storage;
     private readonly IValidator<UpdatePlatformMessageTemplateRequest> _validator;
+    private readonly IPlatformMessageLog? _messageLog;
 
     public PlatformMessageTemplateService(
         IApplicationDbContext context,
         IPlatformWhatsAppTemplateAdmin admin,
         IPlatformWhatsAppSender sender,
         IMediaStorageService storage,
-        IValidator<UpdatePlatformMessageTemplateRequest> validator)
+        IValidator<UpdatePlatformMessageTemplateRequest> validator,
+        IPlatformMessageLog? messageLog = null)
     {
+        _messageLog = messageLog;
         _context = context;
         _admin = admin;
         _sender = sender;
@@ -444,6 +447,8 @@ public class PlatformMessageTemplateService : IPlatformMessageTemplateService
         }
 
         var sent = await _sender.SendTemplateAsync(phone, template.WhatsAppTemplateName, template.Language, parameters, cancellationToken, mediaUrl);
+        if (_messageLog is not null)
+            await _messageLog.RecordAsync(phone, null, template.WhatsAppTemplateName, $"Test message: {template.BodyText}", sent, cancellationToken);
         return sent.Success
             ? new DeliveryTestResultDto(true, $"Sent to {phone}.")
             : new DeliveryTestResultDto(false, sent.Note ?? "WhatsApp did not accept the message.");
