@@ -80,4 +80,46 @@ public sealed class PlatformNoticeTrackingTests : IDisposable
         Assert.Equal("RejectedByWhatsApp", r.Stage);
         Assert.Equal("131005", r.Code);
     }
+
+    [Fact]
+    public async Task A_notice_history_shows_each_receipt_with_its_time()
+    {
+        await Log().RecordAsync("+919820098200", _tenant, "billing_alert", "Low credits", new DeliveryResult(true, MessageId: "wamid.h1"));
+        var id = Assert.Single((await Tracking().ListAsync(new DeliveryTrackingQuery(null, null, null, null, null, null, Source: "platform"), default)).Items).Id;
+
+        var conversations = new PlatformConversationService(_h.Db, _h.Users, new FakePlatformWhatsApp(), _h.Clock, NullLogger<PlatformConversationService>.Instance);
+        var deliveredAt = new DateTime(2026, 11, 30, 16, 12, 11, DateTimeKind.Utc);
+        var readAt = deliveredAt.AddMinutes(3);
+        await conversations.RecordWebhookAsync(new WhatsAppWebhookParseResult(Array.Empty<InboundWhatsAppMessage>(),
+            new[] { new WhatsAppStatusUpdate("wamid.h1", "delivered", deliveredAt), new WhatsAppStatusUpdate("wamid.h1", "read", readAt) }, "111"));
+
+        var history = await Tracking().HistoryAsync(id, platform: true, default);
+        Assert.NotNull(history);
+        Assert.Equal(new[] { "Queued", "Sent", "Delivered", "Read" }, history!.Events.Select(e => e.Step).ToArray());
+        Assert.Equal(deliveredAt, history.Events.Single(e => e.Step == "Delivered").AtUtc);
+        Assert.Equal(readAt, history.Events.Single(e => e.Step == "Read").AtUtc);
+
+        Assert.Null(await Tracking().HistoryAsync(Guid.NewGuid(), platform: true, default));
+    }
+
+    [Fact]
+    public async Task A_late_delivered_receipt_keeps_its_own_time_and_does_not_lower_the_status()
+    {
+        await Log().RecordAsync("+919820098200", _tenant, "billing_alert", "Low credits", new DeliveryResult(true, MessageId: "wamid.h2"));
+        var id = Assert.Single((await Tracking().ListAsync(new DeliveryTrackingQuery(null, null, null, null, null, null, Source: "platform"), default)).Items).Id;
+
+        var conversations = new PlatformConversationService(_h.Db, _h.Users, new FakePlatformWhatsApp(), _h.Clock, NullLogger<PlatformConversationService>.Instance);
+        var deliveredAt = new DateTime(2026, 11, 30, 16, 12, 11, DateTimeKind.Utc);
+        var readAt = deliveredAt.AddMinutes(3);
+        // Read arrives first, the delayed delivered receipt after it.
+        await conversations.RecordWebhookAsync(new WhatsAppWebhookParseResult(Array.Empty<InboundWhatsAppMessage>(),
+            new[] { new WhatsAppStatusUpdate("wamid.h2", "read", readAt) }, "111"));
+        await conversations.RecordWebhookAsync(new WhatsAppWebhookParseResult(Array.Empty<InboundWhatsAppMessage>(),
+            new[] { new WhatsAppStatusUpdate("wamid.h2", "delivered", deliveredAt) }, "111"));
+
+        var history = await Tracking().HistoryAsync(id, platform: true, default);
+        Assert.Equal("Read", history!.Status);
+        Assert.Equal(deliveredAt, history.Events.Single(e => e.Step == "Delivered").AtUtc);
+        Assert.Equal(readAt, history.Events.Single(e => e.Step == "Read").AtUtc);
+    }
 }

@@ -35,4 +35,13 @@ public class PlatformConversationMessage : BaseEntity
 
     /// <summary>When it was sent or received, by Meta's clock for an inbound message.</summary>
     public DateTime SentAtUtc { get; set; }
+
+    /// <summary>When WhatsApp reported the message reached the phone (outbound only; empty for messages sent before this was recorded).</summary>
+    public DateTime? DeliveredAtUtc { get; set; }
+
+    /// <summary>When WhatsApp reported the message was read (outbound only).</summary>
+    public DateTime? ReadAtUtc { get; set; }
+
+    /// <summary>When WhatsApp reported the message could not be delivered (outbound only).</summary>
+    public DateTime? FailedAtUtc { get; set; }
 }
