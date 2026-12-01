@@ -26,7 +26,9 @@ public record DeliveryTrackingRowDto(
     DateTime CreatedAtUtc,
     DateTime? SentAtUtc,
     DateTime? DeliveredAtUtc,
-    DateTime? ReadAtUtc);
+    DateTime? ReadAtUtc,
+    string? Source = null,
+    string? SentBy = null);
 
 public record DeliveryTrackingPageDto(IReadOnlyList<DeliveryTrackingRowDto> Items, int Total, int Page, int PageSize);
 
@@ -34,7 +36,11 @@ public record DeliveryTrackingSummaryDto(int Total, int Queued, int SentNoReceip
 
 public record DeliveryTrackingCampaignOptionDto(Guid Id, string Name);
 
-public record DeliveryTrackingQuery(Guid? TenantId, Guid? CampaignId, string? Status, DateTime? FromUtc, DateTime? ToUtc, string? Search, int Page = 1, int PageSize = 50);
+public record DeliveryTrackingQuery(Guid? TenantId, Guid? CampaignId, string? Status, DateTime? FromUtc, DateTime? ToUtc, string? Search, int Page = 1, int PageSize = 50, string? Source = null)
+{
+    /// <summary>True for messages the platform sent from its own WhatsApp number (notices, admin chat), false for tenants' campaign messages.</summary>
+    public bool IsPlatform => string.Equals(Source, "platform", StringComparison.OrdinalIgnoreCase);
+}
 
 public interface IPlatformDeliveryTrackingService
 {
@@ -158,6 +164,9 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
         var page = Math.Max(1, q.Page);
         var size = Math.Clamp(q.PageSize <= 0 ? 50 : q.PageSize, 1, MaxPageSize);
 
+        if (q.IsPlatform)
+            return await ListPlatformAsync(q, page, size, cancellationToken);
+
         if (string.Equals(q.Status, "notsent", StringComparison.OrdinalIgnoreCase))
             return await ListNotSentAsync(q, page, size, cancellationToken);
 
@@ -197,6 +206,98 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
         return new DeliveryTrackingPageDto(items, total, page, size);
     }
 
+    /// <summary>Messages the platform sent from its own WhatsApp number: billing and quota notices, template test sends, admin chat. These live with the
+    /// platform's conversations, not with a tenant's campaigns, and their status is kept up to date by the same delivery webhook.</summary>
+    private IQueryable<Domain.Entities.Platform.PlatformConversationMessage> PlatformMessages(DeliveryTrackingQuery q, bool applyStatus)
+    {
+        var query = _context.PlatformConversationMessages.AsNoTracking().Where(m => m.Direction == MessageDirection.Outbound);
+        // A campaign belongs to a tenant's own sending, so asking for one campaign can never match a platform message.
+        if (q.CampaignId is not null)
+            return query.Where(m => false);
+        if (q.TenantId is { } tid)
+            query = query.Where(m => m.Conversation!.TenantId == tid);
+        if (q.FromUtc is { } from)
+            query = query.Where(m => m.SentAtUtc >= from);
+        if (q.ToUtc is { } to)
+            query = query.Where(m => m.SentAtUtc < to);
+        var term = q.Search?.Trim();
+        if (!string.IsNullOrEmpty(term))
+            query = query.Where(m => m.Conversation!.PhoneE164.Contains(term) || (m.Conversation.ContactName != null && m.Conversation.ContactName.Contains(term)) ||
+                (m.Conversation.TenantId != null && _context.Tenants.IgnoreQueryFilters().Any(t => t.Id == m.Conversation.TenantId && t.Name.Contains(term))));
+        if (applyStatus && !string.IsNullOrEmpty(q.Status))
+        {
+            query = q.Status.ToLowerInvariant() switch
+            {
+                "queued" => query.Where(m => m.Status == MessageStatus.Queued),
+                "sent" => query.Where(m => m.Status == MessageStatus.Sent),
+                "delivered" => query.Where(m => m.Status == MessageStatus.Delivered),
+                "read" => query.Where(m => m.Status == MessageStatus.Read),
+                "failed" => query.Where(m => m.Status == MessageStatus.Failed),
+                "notdelivered" => query.Where(m => m.Status == MessageStatus.Queued || m.Status == MessageStatus.Sent || m.Status == MessageStatus.Failed),
+                "notsent" => query.Where(m => false), // "never sent" is a campaign idea
+                _ => query,
+            };
+        }
+        return query;
+    }
+
+    private async Task<DeliveryTrackingPageDto> ListPlatformAsync(DeliveryTrackingQuery q, int page, int size, CancellationToken cancellationToken)
+    {
+        var query = PlatformMessages(q, applyStatus: true);
+        var total = await query.CountAsync(cancellationToken);
+        var rows = await query.OrderByDescending(m => m.SentAtUtc).Skip((page - 1) * size).Take(size)
+            .Select(m => new
+            {
+                m.Id, m.TemplateName, m.Status, m.ErrorMessage, m.WhatsAppMessageId, m.SentAtUtc, m.SentByEmail,
+                Phone = m.Conversation!.PhoneE164, ContactName = m.Conversation.ContactName, TenantId = m.Conversation.TenantId,
+            }).ToListAsync(cancellationToken);
+
+        var tenantIds = rows.Where(r => r.TenantId != null).Select(r => r.TenantId!.Value).Distinct().ToList();
+        var tenants = await TenantNamesAsync(tenantIds, cancellationToken);
+
+        var items = rows.Select(r =>
+        {
+            var tenantName = r.TenantId is { } t ? tenants.GetValueOrDefault(t, "-") : "(number not linked to a tenant)";
+            var (stage, reason, where, code, raw) = DescribePlatform(r.Status, r.ErrorMessage, r.WhatsAppMessageId);
+            var sentBy = r.SentByEmail is { Length: > 0 } email ? $"Platform admin ({email})" : "Automatic notice or test";
+            return new DeliveryTrackingRowDto(
+                r.Id, r.TenantId ?? Guid.Empty, tenantName, null, null,
+                string.IsNullOrWhiteSpace(r.ContactName) ? tenantName : r.ContactName!, DeliveryFailureReasons.MaskPhone(r.Phone),
+                null, r.TemplateName, r.Status.ToString(), stage, reason, where, code, raw,
+                1, r.SentAtUtc, r.Status == MessageStatus.Queued ? null : r.SentAtUtc, null, null, "Platform", sentBy);
+        }).ToList();
+
+        return new DeliveryTrackingPageDto(items, total, page, size);
+    }
+
+    private static readonly Regex ErrorCodeInText = new(@"[\[(]#?(\d{3,6})[\])]", RegexOptions.Compiled);
+
+    /// <summary>Where a platform message is and why, in plain words. Pure so it can be tested.</summary>
+    public static (string Stage, string? Reason, string? Where, string? Code, string? Raw) DescribePlatform(
+        MessageStatus status, string? errorMessage, string? whatsAppMessageId)
+    {
+        if (status != MessageStatus.Failed)
+        {
+            var (stage, reason, where, code, raw) = Describe(status, null, null, null);
+            if (status == MessageStatus.Queued)
+                return (stage, "The message has not been handed to WhatsApp yet.", where, code, raw);
+            if (status == MessageStatus.Sent)
+                return (stage, "WhatsApp accepted the message, but there is no receipt yet that it reached the tenant's phone. The phone may be off or offline; it arrives once the phone is back on.", where, code, raw);
+            return (stage, reason, where, code, raw);
+        }
+
+        var found = errorMessage is null ? null : ErrorCodeInText.Match(errorMessage);
+        var errorCode = found is { Success: true } ? found.Groups[1].Value : null;
+        // The platform chat page words Meta's 24-hour-window error without its code.
+        if (errorCode is null && errorMessage?.Contains("24-hour window", StringComparison.OrdinalIgnoreCase) == true)
+            errorCode = "131047";
+        if (errorCode is not null)
+            return ("RejectedByWhatsApp", DeliveryFailureReasons.Explain(errorCode), $"Rejected by WhatsApp (Meta), error {errorCode}", errorCode, errorMessage);
+        if (string.IsNullOrEmpty(whatsAppMessageId))
+            return ("FailedOnOurSide", errorMessage ?? "The message was not sent and no reason was recorded.", "Failed in our system (before WhatsApp responded)", null, errorMessage);
+        return ("RejectedByWhatsApp", errorMessage ?? "WhatsApp reported that the message could not be delivered.", "Rejected by WhatsApp (Meta)", null, errorMessage);
+    }
+
     private async Task<DeliveryTrackingPageDto> ListNotSentAsync(DeliveryTrackingQuery q, int page, int size, CancellationToken cancellationToken)
     {
         var query = NotSent(q);
@@ -231,6 +332,15 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
 
     public async Task<DeliveryTrackingSummaryDto> SummaryAsync(DeliveryTrackingQuery q, CancellationToken cancellationToken)
     {
+        if (q.IsPlatform)
+        {
+            var platformCounts = await PlatformMessages(q, applyStatus: false).GroupBy(m => m.Status)
+                .Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
+            int PlatformOf(MessageStatus s) => platformCounts.FirstOrDefault(c => c.Status == s)?.Count ?? 0;
+            return new DeliveryTrackingSummaryDto(platformCounts.Sum(c => c.Count), PlatformOf(MessageStatus.Queued), PlatformOf(MessageStatus.Sent),
+                PlatformOf(MessageStatus.Delivered), PlatformOf(MessageStatus.Read), PlatformOf(MessageStatus.Failed), 0);
+        }
+
         var counts = await Messages(q, applyStatus: false).GroupBy(m => m.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
         int Of(MessageStatus s) => counts.FirstOrDefault(c => c.Status == s)?.Count ?? 0;

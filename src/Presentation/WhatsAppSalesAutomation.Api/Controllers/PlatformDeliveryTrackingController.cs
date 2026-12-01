@@ -16,23 +16,23 @@ public class PlatformDeliveryTrackingController : ControllerBase
 
     public PlatformDeliveryTrackingController(IPlatformDeliveryTrackingService tracking) => _tracking = tracking;
 
-    private static DeliveryTrackingQuery Build(Guid? tenantId, Guid? campaignId, string? status, DateTime? from, DateTime? to, string? search, int page, int pageSize)
+    private static DeliveryTrackingQuery Build(Guid? tenantId, Guid? campaignId, string? status, DateTime? from, DateTime? to, string? search, int page, int pageSize, string? source = null)
         => new(tenantId, campaignId, status,
             from is { } f ? DateTime.SpecifyKind(f, DateTimeKind.Utc) : null,
             to is { } t ? DateTime.SpecifyKind(t, DateTimeKind.Utc) : null,
-            search, page, pageSize);
+            search, page, pageSize, source);
 
-    /// <summary><paramref name="status"/>: queued, sent, delivered, read, failed, notdelivered, or notsent (customers whose first message never went out). Dates are UTC.</summary>
+    /// <summary><paramref name="status"/>: queued, sent, delivered, read, failed, notdelivered, or notsent (customers whose first message never went out). Dates are UTC. <paramref name="source"/>: "platform" lists the platform's own notices and chat messages instead of campaign messages.</summary>
     [HttpGet]
     public async Task<ActionResult<DeliveryTrackingPageDto>> List([FromQuery] Guid? tenantId, [FromQuery] Guid? campaignId, [FromQuery] string? status,
         [FromQuery] DateTime? from, [FromQuery] DateTime? to, [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 50,
-        CancellationToken cancellationToken = default)
-        => Ok(await _tracking.ListAsync(Build(tenantId, campaignId, status, from, to, search, page, pageSize), cancellationToken));
+        [FromQuery] string? source = null, CancellationToken cancellationToken = default)
+        => Ok(await _tracking.ListAsync(Build(tenantId, campaignId, status, from, to, search, page, pageSize, source), cancellationToken));
 
     [HttpGet("summary")]
     public async Task<ActionResult<DeliveryTrackingSummaryDto>> Summary([FromQuery] Guid? tenantId, [FromQuery] Guid? campaignId,
-        [FromQuery] DateTime? from, [FromQuery] DateTime? to, [FromQuery] string? search, CancellationToken cancellationToken = default)
-        => Ok(await _tracking.SummaryAsync(Build(tenantId, campaignId, null, from, to, search, 1, 1), cancellationToken));
+        [FromQuery] DateTime? from, [FromQuery] DateTime? to, [FromQuery] string? search, [FromQuery] string? source = null, CancellationToken cancellationToken = default)
+        => Ok(await _tracking.SummaryAsync(Build(tenantId, campaignId, null, from, to, search, 1, 1, source), cancellationToken));
 
     [HttpGet("campaigns")]
     public async Task<ActionResult<IReadOnlyList<DeliveryTrackingCampaignOptionDto>>> Campaigns([FromQuery] Guid? tenantId, CancellationToken cancellationToken)

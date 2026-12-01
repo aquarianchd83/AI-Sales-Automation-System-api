@@ -22,6 +22,7 @@ public class TenantNotifier : ITenantNotifier
     private readonly BillingAlertOptions _options;
     private readonly ILogger<TenantNotifier> _logger;
     private readonly IPlatformNoticeTemplates? _templates;
+    private readonly IPlatformMessageLog? _messageLog;
 
     /// <param name="templates">The platform's own WhatsApp templates, one per kind of notice. When absent (a caller that never sends on
     /// WhatsApp) the single configured "billing_alert" template is used instead.</param>
@@ -33,9 +34,11 @@ public class TenantNotifier : ITenantNotifier
         INotificationBroadcaster broadcaster,
         IOptionsSnapshot<BillingAlertOptions> options,
         ILogger<TenantNotifier> logger,
-        IPlatformNoticeTemplates? templates = null)
+        IPlatformNoticeTemplates? templates = null,
+        IPlatformMessageLog? messageLog = null)
     {
         _templates = templates;
+        _messageLog = messageLog;
         _context = context;
         _userManager = userManager;
         _email = email;
@@ -115,8 +118,10 @@ public class TenantNotifier : ITenantNotifier
             else
             {
                 DeliveryResult sent;
+                string? sentTemplateName = null;
                 if (_templates is null)
                 {
+                    sentTemplateName = _options.WhatsAppTemplateName;
                     sent = await _whatsApp.SendTemplateAsync(
                         whatsAppTo, _options.WhatsAppTemplateName, _options.WhatsAppTemplateLanguage,
                         new[] { tenant.Name, request.WhatsAppBody ?? request.Body }, cancellationToken);
@@ -128,6 +133,7 @@ public class TenantNotifier : ITenantNotifier
                     var resolution = await _templates.ResolveAsync(request.Kind, tenant.Name, request.Title, request.WhatsAppBody ?? request.Body, cancellationToken);
                     if (resolution.Message is { } message)
                     {
+                        sentTemplateName = message.TemplateName;
                         sent = await _whatsApp.SendTemplateAsync(whatsAppTo, message.TemplateName, message.Language, message.Parameters, cancellationToken, message.MediaUrl);
                     }
                     else if (request.PlainTextFallback)
@@ -142,6 +148,11 @@ public class TenantNotifier : ITenantNotifier
                         sent = new DeliveryResult(false, resolution.SkipNote, Skipped: true);
                     }
                 }
+
+                // Remembered with Meta's message id, so the delivery receipt can update it and Delivery Tracking can show it.
+                if (_messageLog is not null)
+                    await _messageLog.RecordAsync(whatsAppTo, request.TenantId, sentTemplateName,
+                        $"{request.Title}\n\n{request.WhatsAppBody ?? request.Body}", sent, cancellationToken);
 
                 notification.WhatsAppStatus = sent.Skipped ? DeliveryStatus.Skipped : sent.Success ? DeliveryStatus.Sent : DeliveryStatus.Failed;
                 if (sent.Note is not null) notes.Add(sent.Note.StartsWith("whatsapp:") ? sent.Note : $"whatsapp: {sent.Note}");

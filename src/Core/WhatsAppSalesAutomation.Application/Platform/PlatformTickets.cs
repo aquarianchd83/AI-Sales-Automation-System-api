@@ -107,6 +107,7 @@ public class PlatformSetupAlerts : IPlatformSetupAlerts
     private readonly IPlatformWhatsAppSender _whatsApp;
     private readonly IPlatformNoticeTemplates _templates;
     private readonly ILogger<PlatformSetupAlerts> _logger;
+    private readonly IPlatformMessageLog? _messageLog;
 
     public PlatformSetupAlerts(
         IApplicationDbContext context,
@@ -114,8 +115,10 @@ public class PlatformSetupAlerts : IPlatformSetupAlerts
         IPlatformNotifier notifier,
         IPlatformWhatsAppSender whatsApp,
         IPlatformNoticeTemplates templates,
-        ILogger<PlatformSetupAlerts> logger)
+        ILogger<PlatformSetupAlerts> logger,
+        IPlatformMessageLog? messageLog = null)
     {
+        _messageLog = messageLog;
         _context = context;
         _userManager = userManager;
         _notifier = notifier;
@@ -190,6 +193,8 @@ public class PlatformSetupAlerts : IPlatformSetupAlerts
         foreach (var phone in phones.Select(ToDigits).Where(p => p.Length > 0).Distinct())
         {
             var result = await _whatsApp.SendTemplateAsync(phone, m.TemplateName, m.Language, m.Parameters, cancellationToken, m.MediaUrl);
+            if (_messageLog is not null)
+                await _messageLog.RecordAsync(phone, null, m.TemplateName, $"{title}\n\n{message}", result, cancellationToken);
             if (result.Skipped) note ??= result.Note;
             else if (result.Success) sent++;
             else { failed++; note ??= result.Note; }
