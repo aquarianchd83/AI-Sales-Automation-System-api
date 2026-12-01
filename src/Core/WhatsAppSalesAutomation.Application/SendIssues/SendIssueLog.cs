@@ -139,9 +139,13 @@ public class SendIssueLog : ISendIssueLog
     private void LogAsError(SendIssueReport report)
     {
         using var scope = TenantLogScope.Begin(_logger, report.TenantId);
-        _logger.LogError(
-            "Message not going out ({IssueCode}): {Reason} What to do: {Fix} (campaign {CampaignId}, campaign customer {CampaignCustomerId}, step {StepNumber})",
-            report.Code, report.Reason, report.Fix, report.CampaignId, report.CampaignCustomerId, report.StepNumber);
+        // ":l" prints the text as it is - without it Serilog wraps every string in quotes and escapes the ones inside it.
+        if (report.CampaignCustomerId is null)
+            _logger.LogError("Background job problem: {Reason:l} What to do: {Fix:l} (job {JobType:l})", report.Reason, report.Fix, report.JobType ?? "unknown");
+        else
+            _logger.LogError(
+                "Message not sent: {Reason:l} What to do: {Fix:l} (campaign {CampaignId}, campaign customer {CampaignCustomerId}, step {StepNumber})",
+                report.Reason, report.Fix, report.CampaignId, report.CampaignCustomerId, report.StepNumber);
     }
 
     // A row that failed to save must not stay tracked, or the caller's next save would fail with it.
