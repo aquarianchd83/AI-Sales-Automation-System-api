@@ -70,4 +70,14 @@ public sealed class PlatformNoticeTrackingTests : IDisposable
         var r = PlatformDeliveryTrackingService.DescribePlatform(MessageStatus.Failed, "The 24-hour window had closed, so WhatsApp did not deliver the free text.", "wamid.x");
         Assert.Equal("131047", r.Code);
     }
+
+    [Theory]
+    [InlineData("[131005] Access denied")]
+    [InlineData("(#131005) Access denied")]
+    public void Both_meta_error_formats_are_recognised_even_without_a_message_id(string error)
+    {
+        var r = PlatformDeliveryTrackingService.DescribePlatform(MessageStatus.Failed, error, null);
+        Assert.Equal("RejectedByWhatsApp", r.Stage);
+        Assert.Equal("131005", r.Code);
+    }
 }

@@ -270,7 +270,7 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
         return new DeliveryTrackingPageDto(items, total, page, size);
     }
 
-    private static readonly Regex ErrorCodeInText = new(@"\[(\d{3,6})\]", RegexOptions.Compiled);
+    private static readonly Regex ErrorCodeInText = new(@"[\[(]#?(\d{3,6})[\])]", RegexOptions.Compiled);
 
     /// <summary>Where a platform message is and why, in plain words. Pure so it can be tested.</summary>
     public static (string Stage, string? Reason, string? Where, string? Code, string? Raw) DescribePlatform(
