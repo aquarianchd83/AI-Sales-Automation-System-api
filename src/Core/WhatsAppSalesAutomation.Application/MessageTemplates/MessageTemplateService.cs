@@ -363,8 +363,21 @@ public class MessageTemplateService : IMessageTemplateService
         foreach (var template in local)
         {
             var match = FindRemote(template, remote);
-            if (match is not null || template.MetaTemplateId is null)
-                continue; // On Meta (adopted by the pull) or never sent (created by the push).
+            if (match is not null)
+            {
+                // The connected account already holds this name and language: use ITS id, so a later edit goes to the right template
+                // instead of failing on the id the previous account gave.
+                if (template.MetaTemplateId != match.Id)
+                {
+                    if (template.MetaTemplateId is null || template.LastPushedBodyText is null)
+                        template.LastPushedBodyText = template.BodyText;
+                    template.MetaTemplateId = match.Id;
+                }
+                continue;
+            }
+
+            if (template.MetaTemplateId is null)
+                continue; // Never sent: the push creates it.
 
             // An id Meta does not have: whatever status we held was not this account's. Start over as a new template.
             template.MetaTemplateId = null;

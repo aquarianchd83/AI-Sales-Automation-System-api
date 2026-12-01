@@ -84,6 +84,18 @@ public sealed class MessageTemplateSyncAccountTests : IDisposable
     }
 
     [Fact]
+    public async Task A_template_the_new_account_already_holds_takes_that_accounts_id()
+    {
+        AddApprovedOnOldAccount("follow_2");
+        _list = new WhatsAppTemplateList(new[] { new WhatsAppRemoteTemplate("new-id", "follow_2", "en", "APPROVED", "MARKETING") }, true);
+
+        var result = await Service().SyncWithMetaAsync();
+
+        Assert.Equal(0, result.MissingOnMetaCount);
+        Assert.Equal("new-id", (await _db.MessageTemplates.SingleAsync()).MetaTemplateId);
+    }
+
+    [Fact]
     public async Task A_list_meta_would_not_give_changes_nothing_and_says_why()
     {
         AddApprovedOnOldAccount("follow_2");
