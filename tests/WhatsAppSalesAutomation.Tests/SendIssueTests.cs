@@ -172,6 +172,29 @@ public sealed class SendIssueTests : IDisposable
         Assert.Equal(expected, diagnosis.Code);
     }
 
+    [Fact]
+    public async Task An_issue_closed_by_hand_stays_closed_while_the_problem_goes_on_and_opens_again_after_it_clears()
+    {
+        var log = new SendIssueLog(_db, _clock, NullLogger<SendIssueLog>.Instance);
+        var queries = new SendIssueQueryService(_db, _clock);
+        var report = new SendIssueReport("job:x:retries", _tenant.Id, SendIssueCodes.JobSwitchedOff, "why", "fix", JobType: "retries");
+
+        await log.ReportAsync(report);
+        var id = Assert.Single(Open()).Id;
+        Assert.Equal(1, await queries.ResolveAsync(new[] { id }));
+        Assert.Equal(0, await queries.ResolveAsync(new[] { id }));
+        Assert.Empty(Open());
+
+        // Still the same problem: it is seen again but stays closed.
+        await log.ReportAsync(report);
+        Assert.Empty(Open());
+
+        // The problem clears, then happens again: that is a new problem.
+        await log.ResolveAsync(report.Key);
+        await log.ReportAsync(report);
+        Assert.Single(Open());
+    }
+
     private sealed class ErrorCounter : ILogger<SendIssueLog>
     {
         public int Errors { get; private set; }

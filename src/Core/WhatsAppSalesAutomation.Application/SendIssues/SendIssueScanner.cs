@@ -127,7 +127,7 @@ public class SendIssueScanner : ISendIssueScanner
 
         // A job issue not seen in this scan has cleared: the job is back on, or nothing is waiting for it any more.
         var openJobKeys = await _context.SendIssues.AsNoTracking()
-            .Where(i => i.ResolvedAtUtc == null && i.JobType != null)
+            .Where(i => (i.ResolvedAtUtc == null || i.ResolvedManually) && i.JobType != null)
             .Select(i => i.DedupeKey)
             .ToListAsync(cancellationToken);
         foreach (var key in openJobKeys.Where(k => !jobKeys.Contains(k)))
@@ -158,7 +158,7 @@ public class SendIssueScanner : ISendIssueScanner
     private async Task<int> ResolveClearedAsync(CancellationToken cancellationToken)
     {
         var cleared = await _context.SendIssues.AsNoTracking()
-            .Where(i => i.ResolvedAtUtc == null && i.CampaignCustomerId != null)
+            .Where(i => (i.ResolvedAtUtc == null || i.ResolvedManually) && i.CampaignCustomerId != null)
             .Where(i => !_context.CampaignCustomers.IgnoreQueryFilters().Any(cc => cc.Id == i.CampaignCustomerId
                 && cc.CurrentStepNumber < i.StepNumber
                 && (cc.Status == CampaignCustomerStatus.Pending || cc.Status == CampaignCustomerStatus.WaitingForContent

@@ -81,6 +81,13 @@ public class SendIssueLog : ISendIssueLog
                 row = new SendIssue { DedupeKey = report.Key, FirstSeenUtc = now };
                 _context.SendIssues.Add(row);
             }
+            else if (row.ResolvedAtUtc is not null && row.ResolvedManually)
+            {
+                // Closed by hand and still going on: keep it closed, just note it was seen.
+                row.LastSeenUtc = now;
+                await _context.SaveChangesAsync(cancellationToken);
+                return;
+            }
             else if (row.ResolvedAtUtc is not null)
             {
                 // It came back after being cleared: a new episode.
@@ -121,11 +128,14 @@ public class SendIssueLog : ISendIssueLog
         SendIssue? row = null;
         try
         {
-            row = await _context.SendIssues.FirstOrDefaultAsync(i => i.DedupeKey == key && i.ResolvedAtUtc == null, cancellationToken);
+            row = await _context.SendIssues.FirstOrDefaultAsync(i => i.DedupeKey == key && (i.ResolvedAtUtc == null || i.ResolvedManually), cancellationToken);
             if (row is null)
                 return;
 
-            row.ResolvedAtUtc = _dateTime.UtcNow;
+            // Closed by hand: the problem has now cleared, so the next sighting is a new problem and opens it again.
+            if (row.ResolvedAtUtc is null)
+                row.ResolvedAtUtc = _dateTime.UtcNow;
+            row.ResolvedManually = false;
             await _context.SaveChangesAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

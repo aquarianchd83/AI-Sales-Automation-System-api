@@ -18,6 +18,9 @@ public record ErrorLogQuery : PagedRequest
 
     /// <summary>Only errors before this moment (UTC).</summary>
     public DateTime? To { get; init; }
+
+    /// <summary>"open" (the default), "resolved" or "all".</summary>
+    public string? Status { get; init; }
 }
 
 public record ErrorLogItemDto(
@@ -30,7 +33,8 @@ public record ErrorLogItemDto(
     string? Method,
     string Message,
     string? RequestMethod,
-    string? RequestPath);
+    string? RequestPath,
+    DateTime? ResolvedAtUtc);
 
 public record ErrorLogDetailDto(
     string ErrorCode,
@@ -44,6 +48,7 @@ public record ErrorLogDetailDto(
     string? Exception,
     string? RequestMethod,
     string? RequestPath,
+    DateTime? ResolvedAtUtc,
     // The same details as one plain-text block, ready to paste to Claude or support.
     string ReportText);
 

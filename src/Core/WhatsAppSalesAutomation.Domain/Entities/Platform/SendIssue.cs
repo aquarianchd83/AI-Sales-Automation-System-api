@@ -48,4 +48,8 @@ public class SendIssue : BaseEntity
 
     /// <summary>Null while the issue is open.</summary>
     public DateTime? ResolvedAtUtc { get; set; }
+
+    /// <summary>True when the platform admin closed it by hand. It then stays closed while the same problem goes on; once the problem has
+    /// cleared, the flag is dropped so that the next time it happens it opens again.</summary>
+    public bool ResolvedManually { get; set; }
 }

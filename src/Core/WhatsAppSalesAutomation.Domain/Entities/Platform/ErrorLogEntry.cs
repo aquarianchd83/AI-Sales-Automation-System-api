@@ -33,4 +33,7 @@ public class ErrorLogEntry : BaseEntity
     public string? RequestMethod { get; set; }
 
     public string? RequestPath { get; set; }
+
+    /// <summary>Set when the platform admin marked the error as dealt with. Null while it is open.</summary>
+    public DateTime? ResolvedAtUtc { get; set; }
 }

@@ -38,14 +38,22 @@ public interface ISendIssueQueryService
     Task<PagedResult<SendIssueDto>> GetPagedAsync(SendIssueQuery query, CancellationToken cancellationToken = default);
 
     Task<SendIssueSummaryDto> GetSummaryAsync(Guid? tenantId, CancellationToken cancellationToken = default);
+
+    /// <summary>Closes these open issues by hand. Returns how many were open (already closed ones are skipped).</summary>
+    Task<int> ResolveAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
 }
 
 public class SendIssueQueryService : ISendIssueQueryService
 {
     private const int MaxPageSize = 100;
     private readonly IApplicationDbContext _context;
+    private readonly IDateTimeProvider _dateTime;
 
-    public SendIssueQueryService(IApplicationDbContext context) => _context = context;
+    public SendIssueQueryService(IApplicationDbContext context, IDateTimeProvider dateTime)
+    {
+        _context = context;
+        _dateTime = dateTime;
+    }
 
     public async Task<PagedResult<SendIssueDto>> GetPagedAsync(SendIssueQuery q, CancellationToken cancellationToken = default)
     {
@@ -96,6 +104,23 @@ public class SendIssueQueryService : ISendIssueQueryService
         return new SendIssueSummaryDto(
             byCode.Sum(c => c.Count), tenants,
             byCode.OrderByDescending(c => c.Count).ThenBy(c => c.Key).Select(c => new SendIssueCodeCountDto(c.Key, c.Count)).ToList());
+    }
+
+    public async Task<int> ResolveAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0)
+            return 0;
+
+        var rows = await _context.SendIssues.Where(i => ids.Contains(i.Id) && i.ResolvedAtUtc == null).ToListAsync(cancellationToken);
+        var now = _dateTime.UtcNow;
+        foreach (var row in rows)
+        {
+            row.ResolvedAtUtc = now;
+            row.ResolvedManually = true;
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+        return rows.Count;
     }
 
     private IQueryable<SendIssue> Filter(SendIssueQuery q)

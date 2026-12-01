@@ -9,6 +9,9 @@ public interface IErrorLogService
     /// <summary>One error by its Error ID; null when there is no such error.</summary>
     Task<ErrorLogDetailDto?> GetByCodeAsync(string errorCode, CancellationToken cancellationToken = default);
 
+    /// <summary>Marks these errors (by Error ID) as resolved. Returns how many were still open.</summary>
+    Task<int> ResolveAsync(IReadOnlyCollection<string> errorCodes, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<string>> GetModulesAsync(CancellationToken cancellationToken = default);
 
     Task<ErrorLogSummaryDto> GetSummaryAsync(CancellationToken cancellationToken = default);

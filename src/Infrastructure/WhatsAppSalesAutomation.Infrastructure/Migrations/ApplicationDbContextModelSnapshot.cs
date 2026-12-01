@@ -6708,6 +6708,9 @@ namespace WhatsAppSalesAutomation.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<DateTime?>("ResolvedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<Guid?>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
@@ -6720,6 +6723,8 @@ namespace WhatsAppSalesAutomation.Infrastructure.Migrations
                         .IsUnique();
 
                     b.HasIndex("OccurredAtUtc");
+
+                    b.HasIndex("ResolvedAtUtc");
 
                     b.HasIndex("TenantId");
 
@@ -7312,6 +7317,9 @@ namespace WhatsAppSalesAutomation.Infrastructure.Migrations
 
                     b.Property<DateTime?>("ResolvedAtUtc")
                         .HasColumnType("datetime2");
+
+                    b.Property<bool>("ResolvedManually")
+                        .HasColumnType("bit");
 
                     b.Property<int?>("StepNumber")
                         .HasColumnType("int");

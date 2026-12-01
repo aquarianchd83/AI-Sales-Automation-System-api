@@ -45,7 +45,22 @@ public class ErrorLogService : IErrorLogService
         var tenantName = row.TenantId is { } id && names.TryGetValue(id, out var n) ? n : null;
         return new ErrorLogDetailDto(
             row.ErrorCode, AsUtc(row.OccurredAtUtc), row.Level, row.TenantId, tenantName, row.Module, row.Method, row.Message,
-            row.Exception, row.RequestMethod, row.RequestPath, BuildReport(row, tenantName));
+            row.Exception, row.RequestMethod, row.RequestPath, row.ResolvedAtUtc is { } done ? AsUtc(done) : null, BuildReport(row, tenantName));
+    }
+
+    public async Task<int> ResolveAsync(IReadOnlyCollection<string> errorCodes, CancellationToken cancellationToken = default)
+    {
+        var codes = errorCodes.Select(c => (c ?? string.Empty).Trim().ToUpperInvariant()).Where(c => c.Length > 0).Distinct().Take(500).ToList();
+        if (codes.Count == 0)
+            return 0;
+
+        var now = _dateTime.UtcNow;
+        var rows = await _context.ErrorLogEntries.Where(e => codes.Contains(e.ErrorCode) && e.ResolvedAtUtc == null).ToListAsync(cancellationToken);
+        foreach (var row in rows)
+            row.ResolvedAtUtc = now;
+
+        await _context.SaveChangesAsync(cancellationToken);
+        return rows.Count;
     }
 
     public async Task<IReadOnlyList<string>> GetModulesAsync(CancellationToken cancellationToken = default) =>
@@ -59,7 +74,7 @@ public class ErrorLogService : IErrorLogService
     public async Task<ErrorLogSummaryDto> GetSummaryAsync(CancellationToken cancellationToken = default)
     {
         var since = _dateTime.UtcNow.AddHours(-24);
-        var recent = _context.ErrorLogEntries.AsNoTracking().Where(e => e.OccurredAtUtc >= since);
+        var recent = _context.ErrorLogEntries.AsNoTracking().Where(e => e.OccurredAtUtc >= since && e.ResolvedAtUtc == null);
 
         var count = await recent.CountAsync(cancellationToken);
         var tenants = await recent.Where(e => e.TenantId != null).Select(e => e.TenantId).Distinct().CountAsync(cancellationToken);
@@ -108,6 +123,10 @@ public class ErrorLogService : IErrorLogService
             rows = rows.Where(e => e.OccurredAtUtc >= from);
         if (query.To is { } to)
             rows = rows.Where(e => e.OccurredAtUtc < to);
+        if (string.Equals(query.Status, "resolved", StringComparison.OrdinalIgnoreCase))
+            rows = rows.Where(e => e.ResolvedAtUtc != null);
+        else if (!string.Equals(query.Status, "all", StringComparison.OrdinalIgnoreCase))
+            rows = rows.Where(e => e.ResolvedAtUtc == null);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
@@ -131,7 +150,7 @@ public class ErrorLogService : IErrorLogService
     private static ErrorLogItemDto ToItem(ErrorLogEntry r, Dictionary<Guid, string> names) => new(
         r.ErrorCode, AsUtc(r.OccurredAtUtc), r.Level, r.TenantId,
         r.TenantId is { } id && names.TryGetValue(id, out var name) ? name : null,
-        r.Module, r.Method, r.Message, r.RequestMethod, r.RequestPath);
+        r.Module, r.Method, r.Message, r.RequestMethod, r.RequestPath, r.ResolvedAtUtc is { } done ? AsUtc(done) : null);
 
     // SQL Server hands datetime2 back as Kind=Unspecified; stamping it Utc makes it serialise with a "Z" so browsers show the user's own timezone.
     private static DateTime AsUtc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
