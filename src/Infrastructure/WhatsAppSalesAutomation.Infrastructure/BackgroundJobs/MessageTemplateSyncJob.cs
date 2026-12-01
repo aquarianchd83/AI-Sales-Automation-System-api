@@ -43,8 +43,13 @@ public class MessageTemplateSyncJob
                     "MessageTemplateSyncJob push failed for tenant {TenantId}, template {Name}: {Error}",
                     tenantId, failure.WhatsAppTemplateName, failure.ErrorMessage);
 
+            if (!result.Connected)
+                return $"skipped: {result.NotConnectedReason}";
+            if (result.ReadError is not null)
+                return $"skipped: {result.ReadError}";
+
             var summary =
-                $"pushed(created={result.CreatedCount} updated={result.UpdatedCount} failed={result.PushFailures.Count}) " +
+                $"missingOnMeta={result.MissingOnMetaCount} pushed(created={result.CreatedCount} updated={result.UpdatedCount} failed={result.PushFailures.Count}) " +
                 $"pulled(remote={result.RemoteTemplateCount} matched={result.MatchedCount} statusUpdated={result.StatusUpdatedCount})";
 
             return result.UnmatchedRemoteTemplateNames.Count > 0

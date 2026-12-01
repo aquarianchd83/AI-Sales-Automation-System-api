@@ -152,6 +152,19 @@ public class WhatsAppServiceFactory : IWhatsAppService
             : await _metaClient.GetMessageTemplatesAsync(credentials, cancellationToken);
     }
 
+    public async Task<WhatsAppTemplateList> GetTemplateListAsync(CancellationToken cancellationToken = default)
+    {
+        if (BridgeTenant() is not null)
+            return WhatsAppTemplateList.NotConnected("This account sends through the WhatsApp QR connection, which does not use Meta templates.");
+
+        var credentials = await _configProvider.GetForCurrentTenantAsync(cancellationToken);
+        if (credentials is null)
+            return WhatsAppTemplateList.NotConnected("WhatsApp is disconnected: this account is not connected to a WhatsApp Business Account on Meta.");
+
+        var (templates, error) = await _metaClient.TryGetMessageTemplatesAsync(credentials, cancellationToken);
+        return new WhatsAppTemplateList(templates, true, error);
+    }
+
     public async Task<WhatsAppTemplateSubmitResult> CreateMessageTemplateAsync(WhatsAppTemplateSubmission submission, CancellationToken cancellationToken = default)
     {
         if (BridgeTenant() is not null)
