@@ -36,6 +36,9 @@ public static class AiTaskKinds
     public const string DiscoveryKeywordSuggestion = "DiscoveryKeywordSuggestion";
     public const string LeadDiscovery = "LeadDiscovery";
 
+    /// <summary>The in-app Copilot chat answering a tenant's questions about its own data.</summary>
+    public const string CopilotChat = "CopilotChat";
+
     /// <summary>Not product work: the platform's own checks, recorded in the same log.</summary>
     public const string ConnectionCheck = "ConnectionCheck";
     public const string Benchmark = "Benchmark";
@@ -84,6 +87,7 @@ public static class AiUses
     public const string Discovery = "Lead discovery";
     public const string ProductKnowledge = "Product knowledge";
     public const string ContentStudio = "Content studio";
+    public const string Copilot = "Copilot";
 
     private static readonly string[] Three = { "OpenAI", "Anthropic", "Google" };
 
@@ -109,6 +113,7 @@ public static class AiUses
         new(AiTaskKinds.KnowledgeDraft, ProductKnowledge, "Draft knowledge file", Three),
         new(AiTaskKinds.CinematicScript, ContentStudio, "Cinematic story scripts", Three),
         new(AiTaskKinds.CinematicIdeas, ContentStudio, "Story video ideas", Three),
+        new(AiTaskKinds.CopilotChat, Copilot, "In-app Copilot chat", Three),
     };
 
     public static IReadOnlyList<string> Tasks { get; } = All.Select(u => u.Task).ToList();

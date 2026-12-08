@@ -153,6 +153,7 @@ public static class DependencyInjection
         services.AddScoped<WhatsAppSalesAutomation.Application.SendIssues.ISendIssueQueryService, WhatsAppSalesAutomation.Application.SendIssues.SendIssueQueryService>();
         services.AddScoped<IConversationService, ConversationService>();
         services.AddScoped<IHandoffService, HandoffService>();
+        services.AddScoped<WhatsAppSalesAutomation.Application.Copilot.ICopilotService, WhatsAppSalesAutomation.Application.Copilot.CopilotService>();
         services.AddScoped<WhatsAppSalesAutomation.Application.Dashboard.IDashboardSummaryService, WhatsAppSalesAutomation.Application.Dashboard.DashboardSummaryService>();
         services.AddScoped<IHandoffSummaryBuilder, HandoffSummaryBuilder>();
         services.AddScoped<IInboundWebhookProcessor, InboundWebhookProcessor>();
