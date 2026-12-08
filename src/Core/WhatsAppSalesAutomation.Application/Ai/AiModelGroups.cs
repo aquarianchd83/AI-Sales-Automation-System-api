@@ -21,6 +21,7 @@ public static class AiModelGroups
     public const string ProductKnowledge = "ProductKnowledge";
     public const string KeywordsAndRewrites = "KeywordsAndRewrites";
     public const string LeadDiscovery = "LeadDiscovery";
+    public const string Copilot = "Copilot";
 
     public static readonly IReadOnlyList<AiModelGroup> All = new AiModelGroup[]
     {
@@ -32,6 +33,8 @@ public static class AiModelGroups
             new[] { "Domain keyword suggestions", "Business description rewrite", "Search keyword suggestions" }),
         new(LeadDiscovery, "Lead discovery", "Finding new businesses with web search. The model must support web search and function calling.",
             new[] { "Finding new businesses (web search agent)" }, "Default", AllowDefault: false),
+        new(Copilot, "Copilot", "The in-app chat assistant that answers a tenant's questions from their own data. Needs good reasoning over lists and numbers.",
+            new[] { "In-app Copilot chat" }),
     };
 
     /// <summary>The setting that holds a group's model on one provider; blank means that provider's chat model.</summary>
@@ -48,6 +51,9 @@ public static class AiModelGroups
 
         if (task is AiTaskKinds.DescriptionRefinement or AiTaskKinds.BusinessKeywordSuggestion or AiTaskKinds.DiscoveryKeywordSuggestion)
             return KeywordsAndRewrites;
+
+        if (task == AiTaskKinds.CopilotChat)
+            return Copilot;
 
         return AiTaskKinds.Product.Contains(task, StringComparer.Ordinal) ? ProductKnowledge : null;
     }
