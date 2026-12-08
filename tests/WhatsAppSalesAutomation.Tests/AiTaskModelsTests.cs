@@ -89,6 +89,7 @@ public sealed class AiTaskModelsTests
     [InlineData(AiTaskKinds.BusinessKeywordSuggestion, AiModelGroups.KeywordsAndRewrites)]
     [InlineData(AiTaskKinds.DescriptionRefinement, AiModelGroups.KeywordsAndRewrites)]
     [InlineData(AiTaskKinds.DiscoveryKeywordSuggestion, AiModelGroups.KeywordsAndRewrites)]
+    [InlineData(AiTaskKinds.CopilotChat, AiModelGroups.Copilot)]
     public void Each_task_belongs_to_its_group(string task, string group) => Assert.Equal(group, AiModelGroups.ForTask(task));
 
     [Theory]
@@ -157,7 +158,7 @@ public sealed class AiTaskModelsTests
     {
         var dto = await Service(new MemoryStore()).GetAsync();
 
-        Assert.Equal(new[] { "CustomerReplies", "ProductKnowledge", "KeywordsAndRewrites", "LeadDiscovery" }, dto.Groups.Select(g => g.Key));
+        Assert.Equal(new[] { "CustomerReplies", "ProductKnowledge", "KeywordsAndRewrites", "LeadDiscovery", "Copilot" }, dto.Groups.Select(g => g.Key));
         Assert.All(dto.Groups.SelectMany(g => g.Providers), cell =>
         {
             Assert.Null(cell.Selected);
