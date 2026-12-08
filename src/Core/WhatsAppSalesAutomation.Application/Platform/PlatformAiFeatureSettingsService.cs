@@ -176,7 +176,7 @@ public record TestAiFeatureRequest(AiFeatureChannelRequest Settings);
 
 /// <summary>What a feature runs on, read at request time. Third-party means the named provider, with its saved key. <see cref="IsOff"/>: the
 /// feature's AI step is switched off (product-knowledge task groups only) - nothing runs, not even the simulator.</summary>
-public record AiFeatureChoice(bool UsesThirdParty, string Provider, bool IsOff = false);
+public record AiFeatureChoice(bool UsesThirdParty, string Provider, bool IsOff = false, bool ApiRequested = false);
 
 public interface IAiFeatureRouting
 {

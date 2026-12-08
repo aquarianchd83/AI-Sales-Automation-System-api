@@ -58,15 +58,37 @@ public sealed class CopilotServiceTests : IDisposable
     private sealed class FakeRouting : IAiFeatureRouting
     {
         public bool Live { get; set; } = true;
+        public bool Api { get; set; } = true;
         public string? Asked { get; private set; }
 
         public AiFeatureChoice Resolve(string feature)
         {
             Asked = feature;
-            return new AiFeatureChoice(Live, "Anthropic");
+            return new AiFeatureChoice(Live, "OpenAI", ApiRequested: Api);
         }
     }
 
+    private sealed class FakeConfig : IPlatformAiConfigProvider
+    {
+        public bool HasKey { get; set; } = true;
+
+        public AiCredentials Get() => new("OpenAI", "OpenAI", null, "m", "v", "https://a/", HasKey ? "key" : null, "gpt", "emb", "https://o/", null, "g", "e", "https://g/");
+    }
+
+    private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<CopilotService>
+    {
+        public List<(Microsoft.Extensions.Logging.LogLevel Level, string Message)> Entries { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, formatter(state, exception)));
+    }
+
+    private readonly FakeConfig _config = new();
+    private readonly CapturingLogger _log = new();
     private readonly FakeRouting _routing = new();
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly Guid _tenant = Guid.NewGuid();
@@ -99,7 +121,7 @@ public sealed class CopilotServiceTests : IDisposable
     }
 
     private CopilotService Service(SqliteApplicationDbContext db, Guid? tenant) =>
-        new(db, new AmbientTenant(tenant), new FeatureAccessService(db), _ai, new FixedClock(), new CopilotChatRequestValidator(), _routing);
+        new(db, new AmbientTenant(tenant), new FeatureAccessService(db), _ai, new FixedClock(), new CopilotChatRequestValidator(), _routing, _config, _log);
 
     private static CopilotChatRequest Ask(string text) => new(new[] { new CopilotMessageDto("user", text) });
 
@@ -119,7 +141,8 @@ public sealed class CopilotServiceTests : IDisposable
     [Fact]
     public async Task Says_plainly_when_no_ai_is_switched_on()
     {
-        _ai.Reply = null;
+        _routing.Live = false;
+        _routing.Api = false;
         using var db = Db(_tenant);
         var reply = await Service(db, _tenant).AskAsync(Ask("How many leads?"));
 
@@ -137,6 +160,47 @@ public sealed class CopilotServiceTests : IDisposable
         Assert.Equal(AiFeatures.Copilot, _routing.Asked);
         Assert.False(reply.Available);
         Assert.Equal(0, _ai.Calls);
+    }
+
+    [Fact]
+    public async Task Simulator_mode_tells_the_business_it_is_not_switched_on_and_logs_the_exact_setting_for_the_admin()
+    {
+        _routing.Live = false;
+        _routing.Api = false;
+        using var db = Db(_tenant);
+        var reply = await Service(db, _tenant).AskAsync(Ask("How many leads?"));
+
+        Assert.Contains("not switched on", reply.Reply);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Error, entry.Level);
+        Assert.Contains("set to Simulator", entry.Message);
+        Assert.Contains("Integrations > AI features > Copilot", entry.Message);
+    }
+
+    [Fact]
+    public async Task Missing_key_is_reported_to_the_admin_and_the_business_gets_a_try_again_message()
+    {
+        _routing.Live = true;
+        _config.HasKey = false;
+        _ai.Reply = null;
+        using var db = Db(_tenant);
+        var reply = await Service(db, _tenant).AskAsync(Ask("How many leads?"));
+
+        Assert.False(reply.Available);
+        Assert.DoesNotContain("not switched on", reply.Reply);
+        Assert.Contains("no ChatGPT key is saved", Assert.Single(_log.Entries).Message);
+    }
+
+    [Fact]
+    public async Task Provider_call_failure_with_a_saved_key_is_a_warning_not_a_setup_error()
+    {
+        _ai.Reply = null;
+        using var db = Db(_tenant);
+        await Service(db, _tenant).AskAsync(Ask("How many leads?"));
+
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, entry.Level);
+        Assert.Contains("did not return an answer", entry.Message);
     }
 
     [Fact]

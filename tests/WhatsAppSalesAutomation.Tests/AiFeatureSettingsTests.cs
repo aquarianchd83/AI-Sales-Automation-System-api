@@ -433,9 +433,9 @@ public class AiFeatureSettingsTests
     public void Routing_uses_the_default_until_a_choice_is_saved_then_the_choice()
     {
         var unset = new AiFeatureRouting(new Snapshot(new AiFeatureOptions()));
-        Assert.Equal(new AiFeatureChoice(true, "Anthropic"), unset.Resolve(AiFeatures.DiscoveryLead));
+        Assert.Equal(new AiFeatureChoice(true, "Anthropic", ApiRequested: true), unset.Resolve(AiFeatures.DiscoveryLead));
         Assert.False(unset.Resolve(AiFeatures.VideoRenders).UsesThirdParty);
-        Assert.Equal(new AiFeatureChoice(true, "Anthropic"), unset.Resolve(AiFeatures.BusinessKeywords));
+        Assert.Equal(new AiFeatureChoice(true, "Anthropic", ApiRequested: true), unset.Resolve(AiFeatures.BusinessKeywords));
 
         var simulated = new AiFeatureRouting(new Snapshot(new AiFeatureOptions
         {
@@ -447,7 +447,7 @@ public class AiFeatureSettingsTests
         {
             BusinessKeywords = new AiFeatureOption { Mode = "Api", Provider = "google" },
         }));
-        Assert.Equal(new AiFeatureChoice(true, "Google"), keywords.Resolve(AiFeatures.BusinessKeywords));
+        Assert.Equal(new AiFeatureChoice(true, "Google", ApiRequested: true), keywords.Resolve(AiFeatures.BusinessKeywords));
     }
 
     [Fact]
@@ -480,7 +480,7 @@ public class AiFeatureSettingsTests
             DiscoveryLead = new AiFeatureOption { Mode = "Api", Provider = "OpenAI" },
         }));
 
-        Assert.Equal(new AiFeatureChoice(true, "OpenAI"), routing.Resolve(AiFeatures.DiscoveryLead));
+        Assert.Equal(new AiFeatureChoice(true, "OpenAI", ApiRequested: true), routing.Resolve(AiFeatures.DiscoveryLead));
     }
 
     [Fact]
