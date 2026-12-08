@@ -80,7 +80,7 @@ public class AiFeatureRouting : IAiFeatureRouting
             return new AiFeatureChoice(false, provider, IsOff: true);
 
         // A tool the feature cannot run on (saved earlier, or by a request that skipped the page) is never called: the simulator answers.
-        return new AiFeatureChoice(api && supported.Contains(provider), provider);
+        return new AiFeatureChoice(api && supported.Contains(provider), provider, ApiRequested: api);
     }
 }
 

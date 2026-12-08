@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using FluentValidation;
+using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 using WhatsAppSalesAutomation.Application.Common.Exceptions;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
@@ -30,6 +31,9 @@ public sealed class CopilotService : ICopilotService
     private const string UnavailableReply =
         "Copilot is not switched on yet, so I can't answer right now. Please try again later or contact support@aisaarthi.in.";
 
+    private const string TroubleReply =
+        "Copilot could not get an answer from the AI service just now. Please try again in a few minutes. If it keeps happening, contact support@aisaarthi.in.";
+
     private const string SystemPrompt =
         "You are Copilot inside AiSaarthi, a WhatsApp sales automation app used by small business owners who are not technical. " +
         "Answer ONLY from the DATA section and the APP GUIDE section below. Never invent numbers, names or features; if the data does not contain the answer, say so plainly and, if useful, say which page of the app shows it. " +
@@ -58,10 +62,14 @@ public sealed class CopilotService : ICopilotService
     private readonly IDateTimeProvider _clock;
     private readonly IValidator<CopilotChatRequest> _validator;
     private readonly IAiFeatureRouting _routing;
+    private readonly IPlatformAiConfigProvider _aiConfig;
+    private readonly ILogger<CopilotService> _logger;
 
     public CopilotService(IApplicationDbContext context, ITenantContext tenant, IFeatureAccessService features, IAiTextGenerator ai, IDateTimeProvider clock,
-        IValidator<CopilotChatRequest> validator, IAiFeatureRouting routing)
+        IValidator<CopilotChatRequest> validator, IAiFeatureRouting routing, IPlatformAiConfigProvider aiConfig, ILogger<CopilotService> logger)
     {
+        _aiConfig = aiConfig;
+        _logger = logger;
         _context = context;
         _tenant = tenant;
         _features = features;
@@ -89,9 +97,36 @@ public sealed class CopilotService : ICopilotService
             : null;
 
         if (string.IsNullOrWhiteSpace(reply))
-            return new CopilotChatReply(UnavailableReply, false, Array.Empty<string>(), snapshot.Locked);
+        {
+            // A business only needs to know whether to wait or to contact support; the exact setting that is missing goes to the platform's logs
+            // (Platform > Monitoring > Error Logs) in plain words, so the admin can fix it without guessing.
+            var (problem, isSetup) = Diagnose(choice);
+            if (isSetup)
+                _logger.LogError("Copilot could not answer a business's question. {Problem}", problem);
+            else
+                _logger.LogWarning("Copilot could not answer a business's question. {Problem}", problem);
+            return new CopilotChatReply(isSetup && !choice.ApiRequested ? UnavailableReply : TroubleReply, false, Array.Empty<string>(), snapshot.Locked);
+        }
 
         return new CopilotChatReply(reply.Trim(), true, snapshot.Sources, snapshot.Locked);
+    }
+
+    /// <summary>Why no answer came back, in plain English for the platform admin. The second value is true when it is a setup problem rather than a passing failure.</summary>
+    private (string Problem, bool IsSetup) Diagnose(AiFeatureChoice choice)
+    {
+        var name = choice.Provider switch { "OpenAI" => "ChatGPT", "Anthropic" => "Claude", "Google" => "Gemini", _ => choice.Provider };
+        const string where = "Platform > Integrations > AI features > Copilot";
+        if (!choice.ApiRequested)
+            return ($"Copilot is set to Simulator, so it makes no AI call. Open {where}, choose a third-party tool ({name}) in the Api mode and press Save. Choosing the AI model somewhere else (for example the conversation engine) does not switch Copilot on.", true);
+        if (!choice.UsesThirdParty)
+            return ($"{name} cannot run Copilot. Open {where} and choose Claude, ChatGPT or Gemini.", true);
+
+        var credentials = _aiConfig.Get();
+        if (credentials is not null && !credentials.IsEnabled(choice.Provider))
+            return ($"Copilot is set to {name}, but {name} is switched off under Configuration > AI Providers. Switch it on there.", true);
+        if (credentials is null || !PlatformAiFeatureSettingsService.HasKey(credentials, choice.Provider))
+            return ($"Copilot is set to {name}, but no {name} key is saved. Add the key under Configuration > AI Providers.", true);
+        return ($"Copilot is set to {name} and its key is saved, but {name} did not return an answer. Check that the key is valid, the account has balance, and the Copilot model name under Configuration > AI Providers > Model by task is correct.", false);
     }
 
     // ----- what the model is shown ---------------------------------------------------------------------------------------------------------------
