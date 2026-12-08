@@ -34,6 +34,8 @@ public class AiFeatureOptions
 
     public AiFeatureOption DiscoveryKeywords { get; set; } = new();
 
+    public AiFeatureOption Copilot { get; set; } = new();
+
     public AiFeatureOption For(string feature) => feature switch
     {
         AiFeatures.DiscoveryLead => DiscoveryLead,
@@ -49,6 +51,7 @@ public class AiFeatureOptions
         AiFeatures.StoryScript => StoryScript,
         AiFeatures.BusinessKeywords => BusinessKeywords,
         AiFeatures.DiscoveryKeywords => DiscoveryKeywords,
+        AiFeatures.Copilot => Copilot,
         _ => new AiFeatureOption(),
     };
 }

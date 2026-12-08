@@ -291,6 +291,8 @@ public static class AppSettingCatalog
         new("Integrations:Ai:BusinessKeywords:Mode", "Integrations", IsSecret: false, Description: "\"Simulator\" or \"Api\" - how the domain keyword suggestions are produced.", DefaultValue: "Api", Options: new[] { "Simulator", "Api" }),
         new("Integrations:Ai:DiscoveryKeywords:Mode", "Integrations", IsSecret: false, Description: "\"Simulator\" or \"Api\" - how the lead discovery AI suggest is produced.", DefaultValue: "Api", Options: new[] { "Simulator", "Api" }),
         new("Integrations:Ai:DiscoveryKeywords:Provider", "Integrations", IsSecret: false, Description: "Third-party tool for the lead discovery AI suggest: OpenAI (ChatGPT), Anthropic (Claude) or Google (Gemini).", DefaultValue: "Anthropic", Options: new[] { "OpenAI", "Anthropic", "Google" }),
+        new("Integrations:Ai:Copilot:Mode", "Integrations", IsSecret: false, Description: "\"Simulator\" or \"Api\" - whether the in-app Copilot chat answers with a real AI.", DefaultValue: "Simulator", Options: new[] { "Simulator", "Api" }),
+        new("Integrations:Ai:Copilot:Provider", "Integrations", IsSecret: false, Description: "Third-party tool for the in-app Copilot: OpenAI (ChatGPT), Anthropic (Claude) or Google (Gemini).", DefaultValue: "Anthropic", Options: new[] { "OpenAI", "Anthropic", "Google" }),
         new("Integrations:Ai:BusinessKeywords:Provider", "Integrations", IsSecret: false, Description: "Third-party tool for the domain keyword suggestions: OpenAI (ChatGPT), Anthropic (Claude) or Google (Gemini).", DefaultValue: "Anthropic", Options: new[] { "OpenAI", "Anthropic", "Google" }),
 
         // The WhatsApp number the PLATFORM sends tenant notices from (plan expiring, credits running out). Managed on the Platform Admin

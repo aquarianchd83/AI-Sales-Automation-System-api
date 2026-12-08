@@ -30,6 +30,9 @@ public static class AiFeatures
     /// <see cref="DiscoveryLead"/>, which is the discovery agent that runs the searches.</summary>
     public const string DiscoveryKeywords = "DiscoveryKeywords";
 
+    /// <summary>The in-app Copilot chat that answers a tenant's questions about its own data.</summary>
+    public const string Copilot = "Copilot";
+
     /// <summary>What answers customers in WhatsApp conversations. Stored in the platform AI settings (AiProviders:Provider and
     /// AiProviders:EmbeddingProvider), not under Integrations:Ai, because the conversation engine has always read them there.</summary>
     public const string Conversation = "Conversation";
@@ -68,7 +71,7 @@ public static class AiFeatures
 
     public static bool IsProductTaskGroup(string feature) => ProductTaskGroups.Any(g => string.Equals(g.Feature, feature, StringComparison.OrdinalIgnoreCase));
 
-    public static readonly IReadOnlyList<string> All = new[] { DiscoveryLead, KnowledgeBase, ContentGeneration, VideoRenders, BusinessKeywords, DiscoveryKeywords, Conversation }
+    public static readonly IReadOnlyList<string> All = new[] { DiscoveryLead, KnowledgeBase, ContentGeneration, VideoRenders, BusinessKeywords, DiscoveryKeywords, Copilot, Conversation }
         .Concat(ProductTaskGroups.Select(g => g.Feature)).ToList();
 
     /// <summary>Embeddings: Claude has no embeddings endpoint, so only ChatGPT and Gemini are offered for them.</summary>
@@ -95,6 +98,7 @@ public static class AiFeatures
         _ when IsProductTaskGroup(feature) => new[] { "OpenAI", "Anthropic", "Google" },
         BusinessKeywords => new[] { "Anthropic", "OpenAI", "Google" },
         DiscoveryKeywords => new[] { "Anthropic", "OpenAI", "Google" },
+        Copilot => new[] { "Anthropic", "OpenAI", "Google" },
         _ => Array.Empty<string>(),
     };
 
@@ -138,6 +142,7 @@ public record PlatformAiFeatureSettingsDto(
     AiConversationDto Conversation,
     AiFeatureChannelDto BusinessKeywords,
     AiFeatureChannelDto DiscoveryKeywords,
+    AiFeatureChannelDto Copilot,
     IReadOnlyList<AiTaskGroupDto> ProductKnowledgeTasks);
 
 /// <summary>One product-knowledge task group's switch. <see cref="AiFeatureChannelDto.Mode"/> is "Off", "Simulator" or "Api".</summary>
@@ -155,6 +160,7 @@ public record AiConversationRequest(string Mode, string Provider, string Embeddi
 /// <param name="Conversation">null leaves the conversation engine as it is.</param>
 /// <param name="BusinessKeywords">null leaves the domain keyword suggestions as they are.</param>
 /// <param name="DiscoveryKeywords">null leaves the discovery lead "AI suggest" as it is.</param>
+/// <param name="Copilot">null leaves the in-app Copilot as it is.</param>
 public record UpdatePlatformAiFeatureSettingsRequest(
     AiFeatureChannelRequest DiscoveryLead,
     AiFeatureChannelRequest KnowledgeBase,
@@ -163,6 +169,7 @@ public record UpdatePlatformAiFeatureSettingsRequest(
     AiConversationRequest? Conversation = null,
     AiFeatureChannelRequest? BusinessKeywords = null,
     AiFeatureChannelRequest? DiscoveryKeywords = null,
+    AiFeatureChannelRequest? Copilot = null,
     IReadOnlyList<AiTaskGroupRequest>? ProductKnowledgeTasks = null);
 
 public record TestAiFeatureRequest(AiFeatureChannelRequest Settings);
@@ -212,7 +219,7 @@ public class PlatformAiFeatureSettingsService : IPlatformAiFeatureSettingsServic
         AiFeatureChannelDto For(string feature) => ToDto(stored, feature, credentials);
         return new PlatformAiFeatureSettingsDto(
             For(AiFeatures.DiscoveryLead), For(AiFeatures.KnowledgeBase), For(AiFeatures.ContentGeneration), For(AiFeatures.VideoRenders),
-            ConversationDto(credentials), For(AiFeatures.BusinessKeywords), For(AiFeatures.DiscoveryKeywords),
+            ConversationDto(credentials), For(AiFeatures.BusinessKeywords), For(AiFeatures.DiscoveryKeywords), For(AiFeatures.Copilot),
             AiFeatures.ProductTaskGroups.Select(g => new AiTaskGroupDto(g.Feature, g.Title, g.Description, g.Tasks, For(g.Feature))).ToList());
     }
 
@@ -261,6 +268,8 @@ public class PlatformAiFeatureSettingsService : IPlatformAiFeatureSettingsServic
         }
         if (request.DiscoveryKeywords is not null)
             Collect(AiFeatures.DiscoveryKeywords, request.DiscoveryKeywords);
+        if (request.Copilot is not null)
+            Collect(AiFeatures.Copilot, request.Copilot);
 
         if (request.Conversation is { } conversation)
         {
