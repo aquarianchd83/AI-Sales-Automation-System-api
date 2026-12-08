@@ -5,6 +5,7 @@ using WhatsAppSalesAutomation.Application.Common.Exceptions;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using WhatsAppSalesAutomation.Application.Copilot;
 using WhatsAppSalesAutomation.Application.Credits;
+using WhatsAppSalesAutomation.Application.Platform;
 using WhatsAppSalesAutomation.Domain.Entities.Customers;
 using WhatsAppSalesAutomation.Domain.Entities.Leads;
 using WhatsAppSalesAutomation.Domain.Entities.Tenancy;
@@ -54,6 +55,19 @@ public sealed class CopilotServiceTests : IDisposable
         }
     }
 
+    private sealed class FakeRouting : IAiFeatureRouting
+    {
+        public bool Live { get; set; } = true;
+        public string? Asked { get; private set; }
+
+        public AiFeatureChoice Resolve(string feature)
+        {
+            Asked = feature;
+            return new AiFeatureChoice(Live, "Anthropic");
+        }
+    }
+
+    private readonly FakeRouting _routing = new();
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly Guid _other = Guid.NewGuid();
@@ -85,7 +99,7 @@ public sealed class CopilotServiceTests : IDisposable
     }
 
     private CopilotService Service(SqliteApplicationDbContext db, Guid? tenant) =>
-        new(db, new AmbientTenant(tenant), new FeatureAccessService(db), _ai, new FixedClock(), new CopilotChatRequestValidator());
+        new(db, new AmbientTenant(tenant), new FeatureAccessService(db), _ai, new FixedClock(), new CopilotChatRequestValidator(), _routing);
 
     private static CopilotChatRequest Ask(string text) => new(new[] { new CopilotMessageDto("user", text) });
 
@@ -111,6 +125,18 @@ public sealed class CopilotServiceTests : IDisposable
 
         Assert.False(reply.Available);
         Assert.Contains("not switched on", reply.Reply);
+    }
+
+    [Fact]
+    public async Task Simulator_choice_on_the_integrations_page_makes_no_ai_call()
+    {
+        _routing.Live = false;
+        using var db = Db(_tenant);
+        var reply = await Service(db, _tenant).AskAsync(Ask("How many leads?"));
+
+        Assert.Equal(AiFeatures.Copilot, _routing.Asked);
+        Assert.False(reply.Available);
+        Assert.Equal(0, _ai.Calls);
     }
 
     [Fact]

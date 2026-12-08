@@ -155,6 +155,7 @@ public class PlatformAiProvidersService : IPlatformAiProvidersService
         {
             (AiFeatures.BusinessKeywords, "Domain keyword suggestions"),
             (AiFeatures.DiscoveryKeywords, "Search keyword suggestions"),
+            (AiFeatures.Copilot, "In-app Copilot chat"),
             (AiFeatures.DiscoveryLead, "Lead discovery"),
         }.Concat(AiFeatures.ProductTaskGroups.Select(g => (g.Feature, g.Title)));
 

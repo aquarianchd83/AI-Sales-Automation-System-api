@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using WhatsAppSalesAutomation.Application.Common.Exceptions;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using WhatsAppSalesAutomation.Application.Credits;
+using WhatsAppSalesAutomation.Application.Platform;
 using WhatsAppSalesAutomation.Application.Tenancy;
 using WhatsAppSalesAutomation.Domain.Enums;
 
@@ -56,9 +57,10 @@ public sealed class CopilotService : ICopilotService
     private readonly IAiTextGenerator _ai;
     private readonly IDateTimeProvider _clock;
     private readonly IValidator<CopilotChatRequest> _validator;
+    private readonly IAiFeatureRouting _routing;
 
     public CopilotService(IApplicationDbContext context, ITenantContext tenant, IFeatureAccessService features, IAiTextGenerator ai, IDateTimeProvider clock,
-        IValidator<CopilotChatRequest> validator)
+        IValidator<CopilotChatRequest> validator, IAiFeatureRouting routing)
     {
         _context = context;
         _tenant = tenant;
@@ -66,6 +68,7 @@ public sealed class CopilotService : ICopilotService
         _ai = ai;
         _clock = clock;
         _validator = validator;
+        _routing = routing;
     }
 
     public async Task<CopilotChatReply> AskAsync(CopilotChatRequest request, CancellationToken cancellationToken = default)
@@ -79,7 +82,11 @@ public sealed class CopilotService : ICopilotService
         var snapshot = await BuildSnapshotAsync(tenantId, cancellationToken);
 
         using var label = Ai.Tasks.AiCallLabel.Use(Ai.Tasks.AiTaskKinds.CopilotChat);
-        var reply = await _ai.GenerateAsync(SystemPrompt, BuildUserPrompt(snapshot, request), MaxTokens, cancellationToken);
+        // The engine is the platform admin's choice for Copilot (Integrations page): the simulator makes no outside call, so there is no real answer.
+        var choice = _routing.Resolve(AiFeatures.Copilot);
+        var reply = choice.UsesThirdParty
+            ? await _ai.GenerateAsync(SystemPrompt, BuildUserPrompt(snapshot, request), MaxTokens, cancellationToken, provider: choice.Provider)
+            : null;
 
         if (string.IsNullOrWhiteSpace(reply))
             return new CopilotChatReply(UnavailableReply, false, Array.Empty<string>(), snapshot.Locked);
