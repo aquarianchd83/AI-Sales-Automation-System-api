@@ -49,6 +49,12 @@ public interface ICampaignService
     /// </summary>
     Task<CampaignDto> StartAsync(Guid campaignId, CancellationToken cancellationToken = default);
 
+    /// <summary>How a Scheduled campaign will be picked up: whether the automatic scheduler is on and how often it checks.</summary>
+    Task<CampaignStartInfoDto> GetStartInfoAsync(Guid campaignId, CancellationToken cancellationToken = default);
+
+    /// <summary>Scheduled only: skips the wait and moves the campaign to Running now. The caller then runs the first sends.</summary>
+    Task<CampaignDto> StartNowAsync(Guid campaignId, CancellationToken cancellationToken = default);
+
     Task<CampaignDto> PauseAsync(Guid campaignId, CancellationToken cancellationToken = default);
 
     /// <summary>Alias for <see cref="StartAsync"/> - also works on a Stopped campaign, not only Paused.</summary>
