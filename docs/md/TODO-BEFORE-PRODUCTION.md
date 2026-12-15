@@ -68,3 +68,8 @@ this is usable at all:
 - Register the webhook endpoint (`/api/v1/webhooks/stripe`) in the Stripe
   dashboard (or via `stripe listen --forward-to` for local testing) and copy
   its signing secret into `Stripe:WebhookSecret`.
+
+## 6. Fix Angular warnings (added 2026-12-01)
+
+Running the Angular application (`AI-Sales-Automation-System-angular`) shows a
+lot of warnings. Fix them.
