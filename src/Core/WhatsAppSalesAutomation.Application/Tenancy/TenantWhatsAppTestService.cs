@@ -1,31 +1,41 @@
 using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using WhatsAppSalesAutomation.Application.Common;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using WhatsAppSalesAutomation.Application.Platform;
+using WhatsAppSalesAutomation.Domain.Entities.Customers;
+using WhatsAppSalesAutomation.Domain.Enums;
 
 namespace WhatsAppSalesAutomation.Application.Tenancy;
 
-public record SendTenantWhatsAppTestRequest(string To);
+/// <param name="TemplateId">One of the tenant's own approved templates to send; null sends Meta's sample message (hello_world).</param>
+public record SendTenantWhatsAppTestRequest(string To, Guid? TemplateId = null);
 
 /// <summary>"Send a test message" on a tenant's WhatsApp Settings: sends Meta's own sample message (hello_world) from the tenant's SAVED number
 /// to any number the tenant types, to prove the connection works end to end. Always answers with a plain-language result, never an HTTP error
 /// for a Meta-side problem. Never fakes a send: a tenant with no saved connection is told so instead of silently using the simulator.</summary>
 public interface ITenantWhatsAppTestService
 {
-    Task<DeliveryTestResultDto> SendTestAsync(string toPhone, CancellationToken cancellationToken = default);
+    Task<DeliveryTestResultDto> SendTestAsync(string toPhone, Guid? templateId = null, CancellationToken cancellationToken = default);
 }
 
 public sealed class TenantWhatsAppTestService : ITenantWhatsAppTestService
 {
     private readonly ITenantWhatsAppConfigProvider _config;
     private readonly IWhatsAppService _whatsApp;
+    private readonly IApplicationDbContext _context;
+    private readonly IMediaStorageService? _mediaStorage;
 
-    public TenantWhatsAppTestService(ITenantWhatsAppConfigProvider config, IWhatsAppService whatsApp)
+    public TenantWhatsAppTestService(
+        ITenantWhatsAppConfigProvider config, IWhatsAppService whatsApp, IApplicationDbContext context, IMediaStorageService? mediaStorage = null)
     {
         _config = config;
         _whatsApp = whatsApp;
+        _context = context;
+        _mediaStorage = mediaStorage;
     }
 
-    public async Task<DeliveryTestResultDto> SendTestAsync(string toPhone, CancellationToken cancellationToken = default)
+    public async Task<DeliveryTestResultDto> SendTestAsync(string toPhone, Guid? templateId = null, CancellationToken cancellationToken = default)
     {
         if (!Auth.PhoneNumbers.TryNormalize(toPhone, out var phone))
             throw new ValidationException(new[]
@@ -38,9 +48,28 @@ public sealed class TenantWhatsAppTestService : ITenantWhatsAppTestService
             return new DeliveryTestResultDto(false,
                 "WhatsApp is not connected yet, so nothing was sent. Connect WhatsApp above (or save your WhatsApp details), then try again.");
 
-        var sent = await _whatsApp.SendTemplateMessageAsync(
-            phone, PlatformTemplateCatalog.ConnectionTestTemplate, PlatformTemplateCatalog.ConnectionTestLanguage, Array.Empty<string>(),
-            cancellationToken: cancellationToken);
+        var templateName = PlatformTemplateCatalog.ConnectionTestTemplate;
+        var language = PlatformTemplateCatalog.ConnectionTestLanguage;
+        IReadOnlyList<string> values = Array.Empty<string>();
+        string? mediaUrl = null;
+
+        if (templateId is { } id)
+        {
+            var template = await _context.MessageTemplates.FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+            if (template is null)
+                return new DeliveryTestResultDto(false, "That template was not found. Pick another one from the list.");
+            if (template.WhatsAppTemplateStatus != WhatsAppTemplateStatus.Approved)
+                return new DeliveryTestResultDto(false, $"\"{template.Name}\" is not approved by WhatsApp yet, so it cannot be sent. Pick an approved template.");
+
+            // Sample values stand in for a customer's name: the test goes to the number typed, who is not one of the customers.
+            var sample = new Customer { FirstName = "Test", LastName = "User", PhoneNumberE164 = phone };
+            values = TemplatePlaceholderResolver.Resolve(template.BodyText, sample).ParameterValues;
+            mediaUrl = await TemplateHeaderImage.ResolveUrlAsync(_context, template, cancellationToken, _mediaStorage);
+            templateName = template.WhatsAppTemplateName;
+            language = template.Language;
+        }
+
+        var sent = await _whatsApp.SendTemplateMessageAsync(phone, templateName, language, values, mediaUrl, cancellationToken);
 
         if (sent.Success)
             return new DeliveryTestResultDto(true, $"Test message sent to {phone}. It should reach that WhatsApp in a few seconds.");

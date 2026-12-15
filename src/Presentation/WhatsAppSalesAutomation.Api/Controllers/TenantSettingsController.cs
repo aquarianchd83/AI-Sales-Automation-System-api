@@ -125,11 +125,11 @@ public class TenantSettingsController : ControllerBase
         [FromServices] ITenantWhatsAppConnectionVerifier verifier, CancellationToken cancellationToken)
         => Ok(await verifier.VerifyAsync(RequireTenantId(), cancellationToken));
 
-    /// <summary>Sends Meta's sample message (hello_world) from the tenant's saved number to the given number, to prove the connection works. Always 200: the result says whether it worked.</summary>
+    /// <summary>Sends Meta's sample message (hello_world), or one of the tenant's approved templates when TemplateId is given, from the tenant's saved number to the given number, to prove the connection works. Always 200: the result says whether it worked.</summary>
     [HttpPost("whatsapp/test")]
     public async Task<ActionResult<DeliveryTestResultDto>> SendWhatsAppTest(
         [FromBody] SendTenantWhatsAppTestRequest request, [FromServices] ITenantWhatsAppTestService tester, CancellationToken cancellationToken)
-        => Ok(await tester.SendTestAsync(request.To, cancellationToken));
+        => Ok(await tester.SendTestAsync(request.To, request.TemplateId, cancellationToken));
 
     // ---- "Connect with Meta" (WhatsApp Embedded Signup) ----------------------------------------------------------------
     // A Meta-side problem is never an HTTP error here: it comes back 200 with an issue (plain-language title, message and
