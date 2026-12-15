@@ -250,6 +250,7 @@ public static class DependencyInjection
         services.AddScoped<IPlatformAiTaskModelsService, PlatformAiTaskModelsService>();
         services.AddScoped<IProviderModelCatalog, DbProviderModelCatalog>();
         services.AddScoped<IPlatformWhatsAppSettingsService, PlatformWhatsAppSettingsService>();
+        services.AddScoped<ITenantWhatsAppTestService, TenantWhatsAppTestService>();
         services.AddScoped<IWhatsAppProviderSettingsService, WhatsAppProviderSettingsService>();
         services.AddScoped<IInFlightSendCounter, InFlightSendCounter>();
         services.AddScoped<WhatsAppSalesAutomation.Application.WhatsAppBridge.IWhatsAppBridgeSettingsService, WhatsAppSalesAutomation.Application.WhatsAppBridge.WhatsAppBridgeSettingsService>();
