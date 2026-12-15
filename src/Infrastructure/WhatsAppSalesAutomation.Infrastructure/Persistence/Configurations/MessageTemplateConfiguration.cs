@@ -19,6 +19,7 @@ public class MessageTemplateConfiguration : IEntityTypeConfiguration<MessageTemp
         builder.Property(t => t.WhatsAppTemplateStatus).HasConversion<string>().HasMaxLength(20);
         builder.Property(t => t.MetaTemplateId).HasMaxLength(100);
         builder.Property(t => t.LastPushedBodyText).HasMaxLength(2000);
+        builder.Property(t => t.WhatsAppBusinessAccountId).HasMaxLength(64);
 
         // Restrict, not cascade or set-null: deleting an image a template still shows is refused by
         // MediaService before it gets here, so this is only the last line of defence.

@@ -61,6 +61,11 @@ public sealed class TenantWhatsAppTestService : ITenantWhatsAppTestService
             if (template.WhatsAppTemplateStatus != WhatsAppTemplateStatus.Approved)
                 return new DeliveryTestResultDto(false, $"\"{template.Name}\" is not approved by WhatsApp yet, so it cannot be sent. Pick an approved template.");
 
+            // A template lives on one WhatsApp account; one from another account would fail at Meta with a confusing error.
+            if (template.WhatsAppBusinessAccountId != (config.WhatsAppBusinessAccountId ?? "").Trim())
+                return new DeliveryTestResultDto(false,
+                    $"\"{template.Name}\" is not on the WhatsApp account you have connected now. Open Message Templates, click Sync all, then try again.");
+
             // Sample values stand in for a customer's name: the test goes to the number typed, who is not one of the customers.
             var sample = new Customer { FirstName = "Test", LastName = "User", PhoneNumberE164 = phone };
             values = TemplatePlaceholderResolver.Resolve(template.BodyText, sample).ParameterValues;
