@@ -199,6 +199,7 @@ public static class DependencyInjection
         services.AddScoped<ILogFileReaderService, LocalLogFileReaderService>();
 
         services.AddScoped<IAppSettingsStore, AppSettingsStore>();
+        services.AddScoped<WhatsAppSalesAutomation.Application.Settings.ISecretHealthService, SecretHealthService>();
 
         services.AddScoped<IWhatsAppWebhookParser, WhatsAppWebhookParser>();
         services.AddScoped<IWebhookSignatureValidator, WebhookSignatureValidator>();

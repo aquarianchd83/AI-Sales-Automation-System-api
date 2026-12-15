@@ -16,11 +16,13 @@ public class AppSettingsConfigurationProvider : ConfigurationProvider
 {
     private readonly Func<string> _connectionStringAccessor;
     private readonly string _contentRootPath;
+    private readonly string? _keyRingPath;
 
-    public AppSettingsConfigurationProvider(Func<string> connectionStringAccessor, string contentRootPath)
+    public AppSettingsConfigurationProvider(Func<string> connectionStringAccessor, string contentRootPath, string? keyRingPath = null)
     {
         _connectionStringAccessor = connectionStringAccessor;
         _contentRootPath = contentRootPath;
+        _keyRingPath = keyRingPath;
     }
 
     public override void Load() => Data = FetchData();
@@ -60,7 +62,7 @@ public class AppSettingsConfigurationProvider : ConfigurationProvider
 
                 if (isSecret)
                 {
-                    protector ??= AppSettingsSecretProtection.CreateStandaloneProtector(_contentRootPath);
+                    protector ??= AppSettingsSecretProtection.CreateStandaloneProtector(_contentRootPath, _keyRingPath);
                     try
                     {
                         value = protector.Unprotect(value);
@@ -112,11 +114,13 @@ public class AppSettingsConfigurationSource : IConfigurationSource
 {
     private readonly Func<string> _connectionStringAccessor;
     private readonly string _contentRootPath;
+    private readonly string? _keyRingPath;
 
-    public AppSettingsConfigurationSource(Func<string> connectionStringAccessor, string contentRootPath)
+    public AppSettingsConfigurationSource(Func<string> connectionStringAccessor, string contentRootPath, string? keyRingPath = null)
     {
         _connectionStringAccessor = connectionStringAccessor;
         _contentRootPath = contentRootPath;
+        _keyRingPath = keyRingPath;
     }
 
     /// <summary>Set once Build() runs - AppSettingsReloader holds onto this to call Reload() later.</summary>
@@ -124,7 +128,7 @@ public class AppSettingsConfigurationSource : IConfigurationSource
 
     public IConfigurationProvider Build(IConfigurationBuilder builder)
     {
-        Provider = new AppSettingsConfigurationProvider(_connectionStringAccessor, _contentRootPath);
+        Provider = new AppSettingsConfigurationProvider(_connectionStringAccessor, _contentRootPath, _keyRingPath);
         return Provider;
     }
 }

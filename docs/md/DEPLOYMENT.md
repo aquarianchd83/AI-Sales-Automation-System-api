@@ -311,12 +311,27 @@ the `AppSettings` **table**, which is layered over the JSON providers so a DB ro
 are edited from the Platform Admin Console's Settings screen and take effect without a restart.
 
 Values marked `IsSecret` are encrypted at rest with ASP.NET Core Data Protection. **The key ring lives
-on local disk at `App_Data/keys`.** Two consequences:
+on local disk, by default at `App_Data/keys` inside the app folder.** Two consequences:
 
 - Losing that directory makes every stored secret unreadable — they must be re-entered.
 - **Scaling beyond one instance requires a shared key ring** (a shared volume, or repoint
   `PersistKeysToFileSystem` at a real key store). Two instances with separate key rings cannot read
   each other's secrets, and the failure looks like intermittently wrong credentials.
+
+**IIS / Windows: keep the key ring outside the app folder.** A publish or Web Deploy that cleans the site folder deletes
+`App_Data/keys`; the API then makes a new ring and every secret already in the database (Meta app secret, webhook verify
+token, access tokens, Razorpay/AI/SMTP keys) shows as "Not saved yet" because the old values can't be decrypted. Plain
+settings such as the Meta App id stay, which is how to recognise it. To stop it:
+
+1. Create a folder outside the site, e.g. `D:\AiSaarthiKeys`.
+2. Give the app pool identity (`IIS AppPool\<pool name>`) **Modify** rights on it.
+3. Set `DataProtection:KeysPath` to that path, either in `appsettings.Production.local.json`
+   (`"DataProtection": { "KeysPath": "D:\\AiSaarthiKeys" }`) or as the environment variable `DataProtection__KeysPath`.
+4. Copy the existing `App_Data\keys` contents into it first if the current ring is still there, so nothing needs re-entering.
+5. Back the folder up with the database. Without the ring, a database restore cannot be decrypted either.
+
+The API logs a warning at startup while the ring is still inside the app folder, and Platform > WhatsApp shows a notice
+when any saved secret can't be read (`GET api/v1/platform/secret-health`).
 
 ---
 

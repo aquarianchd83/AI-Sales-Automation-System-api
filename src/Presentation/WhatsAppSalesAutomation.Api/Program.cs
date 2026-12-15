@@ -91,9 +91,14 @@ try
     // if the table doesn't exist yet (fresh DB, migrations haven't run below) - see its own doc
     // comment. IAppSettingsReloader is what SettingsController and AppSettingsSeeder call after a
     // write so every IOptionsSnapshot<T>/IOptionsMonitor<T> consumer picks it up with no restart.
+    // Where the encryption key ring lives: DataProtection:KeysPath when set (keep it OUTSIDE the deployed app folder so a
+    // redeploy cannot delete it - a lost ring makes every saved secret unreadable), else App_Data/keys.
+    var keyRingPath = AppSettingsSecretProtection.ResolveKeyRingPath(
+        builder.Configuration[AppSettingsSecretProtection.KeysPathConfigKey], builder.Environment.ContentRootPath);
     var appSettingsSource = new AppSettingsConfigurationSource(
         () => builder.Configuration.GetConnectionString("DefaultConnection")!,
-        builder.Environment.ContentRootPath);
+        builder.Environment.ContentRootPath,
+        keyRingPath);
     // ConfigurationManager implements IConfigurationBuilder.Add explicitly, and an unrelated
     // ApplicationModelConventionExtensions.Add extension otherwise wins overload resolution on the
     // bare "builder.Configuration.Add(...)" call - the explicit interface cast is required here.
@@ -104,8 +109,11 @@ try
     // key ring lives on local disk (App_Data/keys), not in the DB row itself or a cloud secret
     // store, mirroring LocalFileMediaStorageService's App_Data/media convention.
     builder.Services.AddDataProtection()
-        .PersistKeysToFileSystem(new DirectoryInfo(AppSettingsSecretProtection.KeyRingPath(builder.Environment.ContentRootPath)))
+        .PersistKeysToFileSystem(new DirectoryInfo(keyRingPath))
         .SetApplicationName(AppSettingsSecretProtection.ApplicationName);
+
+    builder.Services.AddSingleton(new SecretKeyRingInfo(
+        keyRingPath, AppSettingsSecretProtection.IsInsideAppFolder(keyRingPath, builder.Environment.ContentRootPath)));
 
     builder.Services.AddSingleton<ErrorLogQueue>();
     builder.Services.AddHostedService<ErrorLogWriterService>();
@@ -144,6 +152,15 @@ try
     builder.Services.AddSingleton<WhatsAppSalesAutomation.Api.Caching.ReadModelCache>();
 
     var app = builder.Build();
+
+    // The ring in the app folder is deleted by any redeploy that cleans the folder, which makes every saved secret unreadable.
+    if (!app.Environment.IsDevelopment()
+        && AppSettingsSecretProtection.IsInsideAppFolder(keyRingPath, builder.Environment.ContentRootPath))
+    {
+        app.Logger.LogWarning(
+            "The encryption key folder ({KeyRingPath}) is inside the app folder. A redeploy that cleans the app folder will make saved secrets unreadable. Set DataProtection:KeysPath to a folder outside the app.",
+            keyRingPath);
+    }
 
     // The API's full surface, with a try-it-out console, is a gift to anyone probing a deployed instance, so it is off
     // outside Development unless Swagger:Enabled says otherwise (an env var is enough: Swagger__Enabled=true).

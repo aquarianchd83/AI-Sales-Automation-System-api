@@ -20,7 +20,25 @@ public static class AppSettingsSecretProtection
     /// the DI-registered provider and this class's standalone one derive keys the same way.</summary>
     public const string ApplicationName = "WhatsAppSalesAutomation";
 
+    /// <summary>Config key that moves the key ring out of the app folder, e.g. D:\\AiSaarthiKeys on an IIS server.</summary>
+    public const string KeysPathConfigKey = "DataProtection:KeysPath";
+
     public static string KeyRingPath(string contentRootPath) => Path.Combine(contentRootPath, "App_Data", "keys");
+
+    /// <summary>The key ring folder: <c>DataProtection:KeysPath</c> when set (a folder outside the deployed app, so a
+    /// redeploy cannot wipe it), otherwise <c>App_Data/keys</c> under the app folder. A relative KeysPath is taken
+    /// from the app folder.</summary>
+    public static string ResolveKeyRingPath(string? configuredPath, string contentRootPath) =>
+        string.IsNullOrWhiteSpace(configuredPath)
+            ? KeyRingPath(contentRootPath)
+            : Path.GetFullPath(configuredPath.Trim(), contentRootPath);
+
+    /// <summary>True when the ring sits inside the app folder, where a redeploy that cleans the folder deletes it.</summary>
+    public static bool IsInsideAppFolder(string keyRingPath, string contentRootPath)
+    {
+        var root = Path.GetFullPath(contentRootPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(keyRingPath).StartsWith(root, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>For use inside DI, where an IDataProtectionProvider is already registered against
     /// the same key ring (see Program.cs's AddDataProtection().PersistKeysToFileSystem(...) call).</summary>
@@ -29,10 +47,10 @@ public static class AppSettingsSecretProtection
     /// <summary>For use outside DI (AppSettingsConfigurationProvider.Load(), which runs while the
     /// host is still being built). Builds a standalone provider pointed at the same key ring path
     /// and application name so it decrypts exactly what the DI-registered provider encrypted.</summary>
-    public static IDataProtector CreateStandaloneProtector(string contentRootPath)
+    public static IDataProtector CreateStandaloneProtector(string contentRootPath, string? keyRingPath = null)
     {
         var provider = DataProtectionProvider.Create(
-            new DirectoryInfo(KeyRingPath(contentRootPath)),
+            new DirectoryInfo(keyRingPath ?? KeyRingPath(contentRootPath)),
             options => options.SetApplicationName(ApplicationName));
 
         return provider.CreateProtector(Purpose);
