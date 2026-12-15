@@ -145,4 +145,21 @@ public sealed class TenantWhatsAppTestServiceTests : IDisposable
         Assert.False(result.Success);
         Assert.Empty(sent);
     }
+
+    [Fact]
+    public async Task A_missing_payment_method_is_explained_with_the_next_step()
+    {
+        var (service, _) = Build(Config(true), WhatsAppSendResult.Failed("(#131042) Business eligibility payment issue"));
+        var result = await service.SendTestAsync("+919876543210");
+        Assert.False(result.Success);
+        Assert.Contains("payment method", result.Message);
+        Assert.Contains("Payment settings", result.Message);
+    }
+
+    [Theory]
+    [InlineData("(#131042) Business eligibility payment issue", true)]
+    [InlineData("Recipient not in allowed list.", false)]
+    [InlineData(null, false)]
+    public void Payment_problem_is_recognised_from_meta_error_text(string? error, bool expected) =>
+        Assert.Equal(expected, WhatsAppPaymentHelp.IsPaymentProblem(error));
 }
