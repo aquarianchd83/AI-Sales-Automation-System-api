@@ -287,6 +287,10 @@ try
 
         RecurringJobsRegistrar.RegisterAll(scope.ServiceProvider.GetRequiredService<IRecurringJobManager>());
 
+        // Right after a deploy: if the encryption keys were lost, tell the platform operators now instead of at the next daily run.
+        // The alert is deduped per day, so a restart loop cannot spam.
+        scope.ServiceProvider.GetRequiredService<IBackgroundJobClient>().Enqueue<SecretHealthJob>(job => job.RunAsync());
+
         // Registers every active tenant's own recurring jobs from its TenantJobSchedules rows, creates
         // those rows for any tenant that has none yet, and drops registrations for tenants that are no
         // longer eligible or no longer exist. Runs on every boot (not just the first) because the table

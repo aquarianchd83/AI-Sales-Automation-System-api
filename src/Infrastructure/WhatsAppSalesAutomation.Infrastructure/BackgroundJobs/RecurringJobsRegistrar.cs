@@ -93,6 +93,11 @@ public static class RecurringJobsRegistrar
         recurringJobs.AddOrUpdate<DatabaseSizeMonitorJob>(
             "database-size-monitor", job => job.RunAsync(), "0 5 * * *", RecurringJobPolicy.SkipMissedOccurrences);
 
+        // Daily at 05:30 UTC: if any saved key can't be decrypted any more (encryption key folder lost on a deploy), emails the platform
+        // operators. Read-only; the alert is deduped per day.
+        recurringJobs.AddOrUpdate<SecretHealthJob>(
+            "secret-health-check", job => job.RunAsync(), "30 5 * * *", RecurringJobPolicy.SkipMissedOccurrences);
+
         // Daily at 04:10 UTC (after the data-retention pass at 03:20): refreshes every connected tenant's Facebook / Instagram
         // ad spend for the Revenue report. Idempotent - it re-reads the last 35 days and overwrites them - so a repeat is harmless.
         recurringJobs.AddOrUpdate<SocialAdSyncJob>(

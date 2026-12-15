@@ -445,6 +445,7 @@ public static class DependencyInjection
         services.AddScoped<ConsentReminderJob>();
         services.AddScoped<DataRetentionJob>();
         services.AddScoped<DatabaseSizeMonitorJob>();
+        services.AddScoped<SecretHealthJob>();
         services.AddScoped<WhatsAppSalesAutomation.Infrastructure.Maintenance.DatabaseSizeMonitorService>();
         services.Configure<WhatsAppSalesAutomation.Infrastructure.Maintenance.DatabaseSizeMonitorOptions>(configuration.GetSection("DatabaseSizeMonitor"));
         services.AddScoped<WhatsAppSalesAutomation.Application.Common.Interfaces.IDataRetentionService, WhatsAppSalesAutomation.Infrastructure.Maintenance.DataRetentionService>();
