@@ -46,12 +46,13 @@ public sealed class TenantWhatsAppTestServiceTests : IDisposable
         public Guid? ImpersonatorUserId => null;
     }
 
-    private async Task<Guid> AddTemplateAsync(WhatsAppTemplateStatus status)
+    private async Task<Guid> AddTemplateAsync(WhatsAppTemplateStatus status, string? account = "456")
     {
         var t = new MessageTemplate
         {
             TenantId = _tenant, Name = "Diwali offer", WhatsAppTemplateName = "diwali_offer", Language = "en",
-            BodyText = "Hi {{FirstName}}, flat 20% off.", WhatsAppTemplateStatus = status
+            BodyText = "Hi {{FirstName}}, flat 20% off.", WhatsAppTemplateStatus = status,
+            WhatsAppBusinessAccountId = account
         };
         _db.MessageTemplates.Add(t);
         await _db.SaveChangesAsync();
@@ -124,6 +125,17 @@ public sealed class TenantWhatsAppTestServiceTests : IDisposable
         var only = Assert.Single(sent);
         Assert.Equal("diwali_offer", only.Template);
         Assert.Equal("Test", only.Values);
+    }
+
+    [Fact]
+    public async Task A_template_from_another_whatsapp_account_is_refused_with_the_reason()
+    {
+        var id = await AddTemplateAsync(WhatsAppTemplateStatus.Approved, account: "999");
+        var (service, sent) = Build(Config(true), WhatsAppSendResult.Succeeded("x"));
+        var result = await service.SendTestAsync("+919876543210", id);
+        Assert.False(result.Success);
+        Assert.Contains("not on the WhatsApp account", result.Message);
+        Assert.Empty(sent);
     }
 
     [Fact]

@@ -20,6 +20,8 @@ public class MessageTemplateService : IMessageTemplateService
     /// <summary>Optional so a caller that never pushes a header image need not supply one; DI always does.</summary>
     private readonly IMediaStorageService? _mediaStorage;
     private readonly ITenantNotifier? _notifier;
+    /// <summary>Optional like the others; tells which WhatsApp account the tenant has connected right now. Without it every template counts as unlinked.</summary>
+    private readonly ITenantWhatsAppConfigProvider? _whatsAppConfig;
 
     public MessageTemplateService(
         IApplicationDbContext context,
@@ -28,8 +30,10 @@ public class MessageTemplateService : IMessageTemplateService
         IValidator<UpdateMessageTemplateRequest> updateValidator,
         IValidator<ReviewMessageTemplateRequest> reviewValidator,
         IMediaStorageService? mediaStorage = null,
-        ITenantNotifier? notifier = null)
+        ITenantNotifier? notifier = null,
+        ITenantWhatsAppConfigProvider? whatsAppConfig = null)
     {
+        _whatsAppConfig = whatsAppConfig;
         _mediaStorage = mediaStorage;
         _notifier = notifier;
         _context = context;
@@ -39,9 +43,28 @@ public class MessageTemplateService : IMessageTemplateService
         _reviewValidator = reviewValidator;
     }
 
-    public async Task<PagedResult<MessageTemplateDto>> GetPagedAsync(PagedRequest request, CancellationToken cancellationToken = default)
+    public async Task<PagedResult<MessageTemplateDto>> GetPagedAsync(PagedRequest request, string? account = null, CancellationToken cancellationToken = default)
     {
         var query = _context.MessageTemplates.AsNoTracking().AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(account))
+        {
+            var current = await GetCurrentAccountIdAsync(cancellationToken);
+            if (account == IMessageTemplateService.CurrentAccount)
+            {
+                // The connected account's own templates, plus ones just written and never sent anywhere (they will go to this account).
+                query = current is null
+                    ? query.Where(t => t.WhatsAppBusinessAccountId == null && t.MetaTemplateId == null)
+                    : query.Where(t => t.WhatsAppBusinessAccountId == current || (t.WhatsAppBusinessAccountId == null && t.MetaTemplateId == null));
+            }
+            else if (account == IMessageTemplateService.UnlinkedAccount)
+                query = query.Where(t => t.WhatsAppBusinessAccountId == null && t.MetaTemplateId != null);
+            else
+            {
+                var id = account.Trim();
+                query = query.Where(t => t.WhatsAppBusinessAccountId == id);
+            }
+        }
 
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
@@ -57,6 +80,35 @@ public class MessageTemplateService : IMessageTemplateService
         var totalCount = await query.CountForPageAsync(request.Page, request.PageSize, items.Count, cancellationToken);
 
         return new PagedResult<MessageTemplateDto>(await ToDtosAsync(items, cancellationToken), totalCount, request.Page, request.PageSize);
+    }
+
+    public async Task<MessageTemplateAccountsDto> GetAccountsAsync(CancellationToken cancellationToken = default)
+    {
+        var config = _whatsAppConfig is null ? null : await _whatsAppConfig.GetConfigForCurrentTenantAsync(cancellationToken);
+        var current = config is { IsConnected: true } && !string.IsNullOrWhiteSpace(config.WhatsAppBusinessAccountId) ? config.WhatsAppBusinessAccountId!.Trim() : null;
+
+        var counts = await _context.MessageTemplates.AsNoTracking()
+            .Where(t => t.WhatsAppBusinessAccountId != null)
+            .GroupBy(t => t.WhatsAppBusinessAccountId!)
+            .Select(g => new { Id = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        var unlinked = await _context.MessageTemplates.AsNoTracking()
+            .CountAsync(t => t.WhatsAppBusinessAccountId == null && t.MetaTemplateId != null, cancellationToken);
+
+        var accounts = new List<MessageTemplateAccountDto>();
+        if (current is not null)
+            accounts.Add(new(current, string.IsNullOrWhiteSpace(config!.VerifiedName) ? null : config.VerifiedName, true, counts.FirstOrDefault(c => c.Id == current)?.Count ?? 0));
+        foreach (var c in counts.Where(c => c.Id != current).OrderBy(c => c.Id))
+            accounts.Add(new(c.Id, null, false, c.Count));
+
+        return new MessageTemplateAccountsDto(current, accounts, unlinked);
+    }
+
+    private async Task<string?> GetCurrentAccountIdAsync(CancellationToken cancellationToken)
+    {
+        if (_whatsAppConfig is null) return null;
+        var config = await _whatsAppConfig.GetConfigForCurrentTenantAsync(cancellationToken);
+        return config is { IsConnected: true } && !string.IsNullOrWhiteSpace(config.WhatsAppBusinessAccountId) ? config.WhatsAppBusinessAccountId!.Trim() : null;
     }
 
     public async Task<MessageTemplateDto> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -341,10 +393,29 @@ public class MessageTemplateService : IMessageTemplateService
             ? (0, 0, 0, (IReadOnlyList<string>)Array.Empty<string>())
             : await PullFromMetaAsync(remote, onlyTemplateId, cancellationToken);
 
+        await StampCurrentAccountAsync(onlyTemplateId, cancellationToken);
+
         return new TemplateSyncResultDto(
             pushCandidateCount, createdCount, updatedContentCount, pushFailures,
             remoteCount, matchedCount, statusUpdatedCount, unmatched,
             missing, true, null, readBackError is null ? null : $"Sent to WhatsApp, but its review status could not be read back: {readBackError}");
+    }
+
+    /// <summary>After a sync, every template that is on Meta is on the connected account (the ones it does not hold were reset to "not on
+    /// Meta" in step 2), so record that account on them. A template can then never be offered under an account it does not live on.</summary>
+    private async Task StampCurrentAccountAsync(Guid? onlyTemplateId, CancellationToken cancellationToken)
+    {
+        var current = await GetCurrentAccountIdAsync(cancellationToken);
+        if (current is null) return;
+
+        var scope = _context.MessageTemplates.Where(t => t.MetaTemplateId != null && t.WhatsAppBusinessAccountId != current);
+        if (onlyTemplateId is { } id)
+            scope = scope.Where(t => t.Id == id);
+        var rows = await scope.ToListAsync(cancellationToken);
+        if (rows.Count == 0) return;
+        foreach (var t in rows)
+            t.WhatsAppBusinessAccountId = current;
+        await _context.SaveChangesAsync(cancellationToken);
     }
 
     private static TemplateSyncResultDto Stopped(string? notConnected, string? readError) =>
@@ -381,6 +452,7 @@ public class MessageTemplateService : IMessageTemplateService
 
             // An id Meta does not have: whatever status we held was not this account's. Start over as a new template.
             template.MetaTemplateId = null;
+            template.WhatsAppBusinessAccountId = null;
             template.LastPushedBodyText = null;
             template.HeaderOnMeta = false;
             template.WhatsAppTemplateStatus = WhatsAppTemplateStatus.Pending;
@@ -679,7 +751,7 @@ public class MessageTemplateService : IMessageTemplateService
             return new MessageTemplateDto(
                 t.Id, t.Name, t.Language, t.Category.ToString(), t.WhatsAppTemplateName,
                 t.WhatsAppTemplateStatus.ToString(), t.BodyText, t.IsActive, t.CreatedAt, t.MetaTemplateId,
-                t.HeaderMediaAssetId, t.HeaderOnMeta, fileName, url, preview);
+                t.HeaderMediaAssetId, t.HeaderOnMeta, fileName, url, preview, t.WhatsAppBusinessAccountId);
         }).ToList();
     }
 }

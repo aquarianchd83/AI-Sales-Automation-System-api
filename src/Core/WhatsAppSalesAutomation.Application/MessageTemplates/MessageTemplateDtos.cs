@@ -22,7 +22,15 @@ public record MessageTemplateDto(
     bool HeaderOnMeta = false,
     string? HeaderImageFileName = null,
     string? HeaderImageUrl = null,
-    string? HeaderImagePreviewUrl = null);
+    string? HeaderImagePreviewUrl = null,
+    string? WhatsAppBusinessAccountId = null);
+
+/// <summary>One WhatsApp account the tenant has templates on. Name is only known for the account connected now.</summary>
+public record MessageTemplateAccountDto(string Id, string? Name, bool IsCurrent, int TemplateCount);
+
+/// <param name="CurrentAccountId">The account connected right now; null when WhatsApp is not connected.</param>
+/// <param name="UnlinkedCount">Templates on Meta from before accounts were recorded; one Sync links them.</param>
+public record MessageTemplateAccountsDto(string? CurrentAccountId, IReadOnlyList<MessageTemplateAccountDto> Accounts, int UnlinkedCount);
 
 public record CreateMessageTemplateRequest(
     string Name,

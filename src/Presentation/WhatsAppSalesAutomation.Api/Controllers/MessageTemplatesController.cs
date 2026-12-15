@@ -22,8 +22,13 @@ public class MessageTemplatesController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<PagedResult<MessageTemplateDto>>> GetPaged([FromQuery] PagedRequest request, CancellationToken cancellationToken)
-        => Ok(await _templateService.GetPagedAsync(request, cancellationToken));
+    public async Task<ActionResult<PagedResult<MessageTemplateDto>>> GetPaged([FromQuery] PagedRequest request, [FromQuery] string? account, CancellationToken cancellationToken)
+        => Ok(await _templateService.GetPagedAsync(request, account, cancellationToken));
+
+    /// <summary>The WhatsApp accounts the tenant has templates on, with the connected one marked.</summary>
+    [HttpGet("accounts")]
+    public async Task<ActionResult<MessageTemplateAccountsDto>> GetAccounts(CancellationToken cancellationToken)
+        => Ok(await _templateService.GetAccountsAsync(cancellationToken));
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<MessageTemplateDto>> GetById(Guid id, CancellationToken cancellationToken)

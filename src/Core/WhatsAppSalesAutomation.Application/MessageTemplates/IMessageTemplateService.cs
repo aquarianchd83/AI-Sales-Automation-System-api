@@ -4,7 +4,14 @@ namespace WhatsAppSalesAutomation.Application.MessageTemplates;
 
 public interface IMessageTemplateService
 {
-    Task<PagedResult<MessageTemplateDto>> GetPagedAsync(PagedRequest request, CancellationToken cancellationToken = default);
+    /// <summary>Account filter values: "current" (the connected account), "unlinked" (on Meta, account never recorded), or a WhatsApp account id. Null means every template.</summary>
+    const string CurrentAccount = "current";
+    const string UnlinkedAccount = "unlinked";
+
+    Task<PagedResult<MessageTemplateDto>> GetPagedAsync(PagedRequest request, string? account = null, CancellationToken cancellationToken = default);
+
+    /// <summary>The WhatsApp accounts the tenant's templates live on, and which one is connected now.</summary>
+    Task<MessageTemplateAccountsDto> GetAccountsAsync(CancellationToken cancellationToken = default);
 
     Task<MessageTemplateDto> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 

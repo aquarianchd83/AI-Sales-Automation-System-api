@@ -50,4 +50,9 @@ public class MessageTemplate : BaseEntity, ITenantOwned
     /// <summary>True once the template was created on Meta WITH an image header. Meta only accepts a header
     /// parameter for a template defined with one, so a send attaches the image only when this is set.</summary>
     public bool HeaderOnMeta { get; set; }
+
+    /// <summary>The WhatsApp Business account this template lives on at Meta. Set when a Sync finds or creates the template on the
+    /// account the tenant has connected. Null means it was never matched to an account (new and not yet sent, or from before accounts were
+    /// recorded). A template only works with the account it lives on, so a test message or campaign must not offer one from another account.</summary>
+    public string? WhatsAppBusinessAccountId { get; set; }
 }
