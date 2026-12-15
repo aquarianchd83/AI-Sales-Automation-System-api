@@ -125,6 +125,12 @@ public class TenantSettingsController : ControllerBase
         [FromServices] ITenantWhatsAppConnectionVerifier verifier, CancellationToken cancellationToken)
         => Ok(await verifier.VerifyAsync(RequireTenantId(), cancellationToken));
 
+    /// <summary>Whether Meta shows a payment method on the tenant's WhatsApp Business Account. Meta refuses to send until one is added. Always 200.</summary>
+    [HttpGet("whatsapp/payment-status")]
+    public async Task<ActionResult<WhatsAppPaymentStatusDto>> GetWhatsAppPaymentStatus(
+        [FromServices] ITenantWhatsAppConnectionVerifier verifier, CancellationToken cancellationToken)
+        => Ok(await verifier.CheckPaymentMethodAsync(RequireTenantId(), cancellationToken));
+
     /// <summary>Sends Meta's sample message (hello_world), or one of the tenant's approved templates when TemplateId is given, from the tenant's saved number to the given number, to prove the connection works. Always 200: the result says whether it worked.</summary>
     [HttpPost("whatsapp/test")]
     public async Task<ActionResult<DeliveryTestResultDto>> SendWhatsAppTest(

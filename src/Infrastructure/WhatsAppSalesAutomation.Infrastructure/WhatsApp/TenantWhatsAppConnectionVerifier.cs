@@ -60,6 +60,55 @@ public class TenantWhatsAppConnectionVerifier : ITenantWhatsAppConnectionVerifie
         return TenantWhatsAppConfigProvider.ToDto(row);
     }
 
+    public async Task<WhatsAppPaymentStatusDto> CheckPaymentMethodAsync(Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        var notConfirmed = new WhatsAppPaymentStatusDto(WhatsAppPaymentStatuses.NotConfirmed,
+            "We could not confirm a payment method on your WhatsApp Business Account. Meta will not send messages without one. " + WhatsAppPaymentHelp.NextStep);
+
+        var row = await _context.TenantWhatsAppConfigs.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => c.TenantId == tenantId, cancellationToken);
+        if (row is null || row.AccessToken is null || string.IsNullOrWhiteSpace(row.WhatsAppBusinessAccountId))
+            return notConfirmed;
+
+        string token;
+        try
+        {
+            token = AppSettingsSecretProtection.CreateProtector(_dataProtectionProvider).Unprotect(row.AccessToken);
+        }
+        catch (Exception)
+        {
+            return notConfirmed;
+        }
+
+        var baseUrl = row.ApiBaseUrl.EndsWith('/') ? row.ApiBaseUrl : $"{row.ApiBaseUrl}/";
+        var uri = new Uri(new Uri($"{baseUrl}{row.ApiVersion}/"), $"{Uri.EscapeDataString(row.WhatsAppBusinessAccountId)}?fields=primary_funding_id");
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        try
+        {
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return notConfirmed;
+
+            var funding = JsonSerializer.Deserialize<MetaFunding>(await response.Content.ReadAsStringAsync(cancellationToken), JsonOptions);
+            return string.IsNullOrWhiteSpace(funding?.PrimaryFundingId)
+                ? notConfirmed
+                : new WhatsAppPaymentStatusDto(WhatsAppPaymentStatuses.Confirmed, "A payment method is added to your WhatsApp Business Account.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException || ex is JsonException
+                                   || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            return notConfirmed;
+        }
+    }
+
+    private sealed class MetaFunding
+    {
+        [JsonPropertyName("primary_funding_id")]
+        public string? PrimaryFundingId { get; set; }
+    }
+
     private async Task<(bool Ok, string? DisplayNumber, string? VerifiedName, string? Error)> AskMetaAsync(
         TenantWhatsAppConfig row, CancellationToken cancellationToken)
     {

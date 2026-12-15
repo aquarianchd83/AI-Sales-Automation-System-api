@@ -74,6 +74,9 @@ public sealed class TenantWhatsAppTestService : ITenantWhatsAppTestService
         if (sent.Success)
             return new DeliveryTestResultDto(true, $"Test message sent to {phone}. It should reach that WhatsApp in a few seconds.");
 
+        if (WhatsAppPaymentHelp.IsPaymentProblem(sent.ErrorMessage))
+            return new DeliveryTestResultDto(false, "The test message was not sent. " + WhatsAppPaymentHelp.Blocked);
+
         var reason = string.IsNullOrWhiteSpace(sent.ErrorMessage) ? "WhatsApp did not accept the message." : sent.ErrorMessage.Trim();
         return new DeliveryTestResultDto(false,
             $"The test message was not sent. WhatsApp said: {reason} Check the number, press Verify, and if it still fails reconnect WhatsApp.");

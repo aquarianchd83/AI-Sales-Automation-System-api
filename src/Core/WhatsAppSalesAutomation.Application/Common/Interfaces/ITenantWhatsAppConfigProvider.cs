@@ -132,6 +132,38 @@ public interface ITenantWhatsAppConnectionVerifier
 {
     /// <exception cref="Exceptions.ConflictException">Nothing to verify yet: no phone number or token saved.</exception>
     Task<TenantWhatsAppConfigDto> VerifyAsync(Guid tenantId, CancellationToken cancellationToken = default);
+
+    /// <summary>Asks Meta whether the tenant's WhatsApp Business Account has a payment method attached (its primary funding source).
+    /// Never throws for a Meta-side problem and never claims a payment method is missing: when Meta does not say, the answer is
+    /// <see cref="WhatsAppPaymentStatuses.NotConfirmed"/>. Changes nothing.</summary>
+    Task<WhatsAppPaymentStatusDto> CheckPaymentMethodAsync(Guid tenantId, CancellationToken cancellationToken = default);
+}
+
+/// <param name="Status"><see cref="WhatsAppPaymentStatuses"/>: "Confirmed" or "NotConfirmed".</param>
+/// <param name="Message">Plain-English line for the screen, including the next step when it is not confirmed.</param>
+public record WhatsAppPaymentStatusDto(string Status, string Message);
+
+public static class WhatsAppPaymentStatuses
+{
+    public const string Confirmed = "Confirmed";
+    public const string NotConfirmed = "NotConfirmed";
+}
+
+/// <summary>Meta refuses business-started messages (error 131042) until the WhatsApp Business Account has a payment method. This is the one
+/// plain-English explanation every screen uses, so a tenant sees the same reason and next step everywhere.</summary>
+public static class WhatsAppPaymentHelp
+{
+    public const string NextStep =
+        "Open WhatsApp Manager at Meta, go to Payment settings, add a payment method (card or other) to this WhatsApp Business Account, then try again.";
+
+    public const string Blocked = "Meta will not send messages until a payment method is added to your WhatsApp Business Account. " + NextStep;
+
+    /// <summary>True when a Meta send error is the missing-payment-method one (code 131042, or its wording).</summary>
+    public static bool IsPaymentProblem(string? metaError) =>
+        !string.IsNullOrWhiteSpace(metaError)
+        && (metaError.Contains("131042", StringComparison.Ordinal)
+            || metaError.Contains("payment issue", StringComparison.OrdinalIgnoreCase)
+            || metaError.Contains("payment method", StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>Body of PUT the tenant WhatsApp settings endpoint. <see cref="AccessToken"/>/<see cref="AppSecret"/>/
