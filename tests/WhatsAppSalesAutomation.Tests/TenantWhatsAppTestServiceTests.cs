@@ -139,6 +139,16 @@ public sealed class TenantWhatsAppTestServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_template_with_no_recorded_account_is_still_sent()
+    {
+        var id = await AddTemplateAsync(WhatsAppTemplateStatus.Approved, account: null);
+        var (service, sent) = Build(Config(true), WhatsAppSendResult.Succeeded("wamid.3"));
+        var result = await service.SendTestAsync("+919876543210", id);
+        Assert.True(result.Success);
+        Assert.Single(sent);
+    }
+
+    [Fact]
     public async Task A_template_that_is_not_approved_is_refused_with_the_reason()
     {
         var id = await AddTemplateAsync(WhatsAppTemplateStatus.Pending);
