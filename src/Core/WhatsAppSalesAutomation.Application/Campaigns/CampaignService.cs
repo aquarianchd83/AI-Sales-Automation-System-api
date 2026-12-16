@@ -886,7 +886,7 @@ public class CampaignService : ICampaignService
     {
         var initial = campaign.Steps.FirstOrDefault(s => s.StepNumber == 0 && s.IsActive);
         if (initial is null)
-            throw new ConflictException($"Campaign '{campaign.Name}' has no active Initial step.");
+            throw new ConflictException($"The campaign \"{campaign.Name}\" has no first message yet. Add a message to the first step, then start it again.");
 
         var activeSteps = campaign.Steps.Where(s => s.IsActive).ToList();
         var templateIds = activeSteps.Select(s => s.MessageTemplateId).Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToList();
@@ -899,13 +899,13 @@ public class CampaignService : ICampaignService
         foreach (var step in activeSteps)
         {
             if (step.MessageTemplateId is null || !templates.TryGetValue(step.MessageTemplateId.Value, out var template))
-                throw new ConflictException($"Step '{step.StepType}' has no template assigned.");
+                throw new ConflictException($"The {TemplateAccountScope.StepLabel(step.StepType)} has no message chosen yet. Choose a message for it, then start the campaign again.");
 
             if (!TemplateAccountScope.BelongsToAccount(template, currentAccount))
-                throw new ConflictException($"Step '{step.StepType}' uses template '{template.Name}', which belongs to a different WhatsApp account than the connected one. Choose a template from the connected account.");
+                throw new ConflictException($"The {TemplateAccountScope.StepLabel(step.StepType)} \"{template.Name}\" belongs to a different WhatsApp account than the one connected now. Choose a message from the connected account.");
 
             if (!_templatePolicy.CanSend(template))
-                throw new ConflictException($"Step '{step.StepType}' references template '{template.Name}', which is not an active, Approved template.");
+                throw new ConflictException($"The {TemplateAccountScope.StepLabel(step.StepType)} \"{template.Name}\" {TemplateAccountScope.WhyNotSendable(template)}, so the campaign cannot start. Choose another message, or wait until WhatsApp approves it.");
         }
     }
 

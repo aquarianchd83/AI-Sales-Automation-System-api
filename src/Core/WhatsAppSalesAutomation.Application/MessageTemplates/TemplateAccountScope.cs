@@ -21,4 +21,14 @@ public static class TemplateAccountScope
 
     public const string OtherAccountMessage =
         "This template belongs to a different WhatsApp account than the one connected now. Choose a template from the connected account.";
+
+    /// <summary>Plain-words reason a template cannot be sent, for people who do not know WhatsApp's review process.</summary>
+    public static string WhyNotSendable(MessageTemplate template) =>
+        !template.IsActive ? "is switched off"
+        : template.WhatsAppTemplateStatus == WhatsAppSalesAutomation.Domain.Enums.WhatsAppTemplateStatus.Rejected ? "was rejected by WhatsApp"
+        : "is still waiting for WhatsApp to approve it";
+
+    /// <summary>"first message" or "follow-up message 2", from a step type such as Initial or FollowUp2.</summary>
+    public static string StepLabel(string stepType) =>
+        stepType.StartsWith("FollowUp", StringComparison.OrdinalIgnoreCase) && stepType.Length > 8 ? $"follow-up message {stepType[8..]}" : "first message";
 }
