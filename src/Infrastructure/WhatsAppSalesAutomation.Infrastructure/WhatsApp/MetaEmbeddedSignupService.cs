@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using WhatsAppSalesAutomation.Application.MetaOnboarding;
+using WhatsAppSalesAutomation.Application.Platform;
 using WhatsAppSalesAutomation.Infrastructure.Persistence;
 using WhatsAppSalesAutomation.Infrastructure.Settings;
 using WhatsAppSalesAutomation.Infrastructure.Tenancy;
@@ -108,6 +109,45 @@ public class MetaEmbeddedSignupService : IMetaEmbeddedSignupService
                 MetaIssueCatalog.TokenUnreadable(null), TenantWhatsAppConfigProvider.ToDto(row), null);
 
         return await InspectAsync(row, token!, repair: true, cancellationToken);
+    }
+
+    public async Task<MetaTemplateListDto> ListTemplatesAsync(Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        var row = await LoadRowAsync(tenantId, cancellationToken);
+        if (row is null || !row.IsConnected)
+            return new MetaTemplateListDto(null, Array.Empty<MetaTemplateItemDto>(), "WhatsApp is not connected yet. Connect WhatsApp first.");
+        if (!TryReadToken(row, out var token))
+            return new MetaTemplateListDto(row.WhatsAppBusinessAccountId, Array.Empty<MetaTemplateItemDto>(), "The saved WhatsApp access could not be read. Reconnect with Meta.");
+
+        var call = await SendAsync(HttpMethod.Get,
+            $"{Uri.EscapeDataString(row.WhatsAppBusinessAccountId)}/message_templates?fields=name,language,status,rejected_reason&limit=250", token, null, cancellationToken);
+        if (call.Error is not null)
+            return new MetaTemplateListDto(row.WhatsAppBusinessAccountId, Array.Empty<MetaTemplateItemDto>(),
+                MetaIssueCatalog.FromMetaError(MetaSignupSteps.Templates, call.Error).Message);
+
+        var items = new List<MetaTemplateItemDto>();
+        if (call.Json!.Value.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var t in data.EnumerateArray())
+            {
+                var name = t.TryGetProperty("name", out var n) ? n.GetString() ?? string.Empty : string.Empty;
+                var language = t.TryGetProperty("language", out var l) ? l.GetString() ?? string.Empty : string.Empty;
+                var raw = (t.TryGetProperty("status", out var s) ? s.GetString() : null)?.ToUpperInvariant();
+                var reason = t.TryGetProperty("rejected_reason", out var r) ? r.GetString() : null;
+                var (status, note) = raw switch
+                {
+                    "APPROVED" => ("Approved", "Ready to send."),
+                    "REJECTED" => ("Rejected", MetaRejectionReasons.Normalize(reason) is null
+                        ? "Meta did not approve it."
+                        : $"Meta said: {MetaRejectionReasons.Explain(reason).Title}."),
+                    "PAUSED" => ("Rejected", "Meta paused it because of low quality."),
+                    "DISABLED" => ("Rejected", "Meta turned it off."),
+                    _ => ("Awaiting Meta", "Meta is still reviewing it."),
+                };
+                items.Add(new MetaTemplateItemDto(name, language, status, note));
+            }
+        }
+        return new MetaTemplateListDto(row.WhatsAppBusinessAccountId, items.OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList(), null);
     }
 
     public async Task<MetaSignupResultDto> CompleteAsync(

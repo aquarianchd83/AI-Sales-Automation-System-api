@@ -169,6 +169,12 @@ public class TenantSettingsController : ControllerBase
         [FromServices] IMetaEmbeddedSignupService signup, CancellationToken cancellationToken)
         => Ok(await signup.ResumeAsync(RequireTenantId(), cancellationToken));
 
+    /// <summary>The templates Meta holds for the connected WhatsApp account, read live (read-only).</summary>
+    [HttpGet("whatsapp/meta-signup/templates")]
+    public async Task<ActionResult<MetaTemplateListDto>> GetMetaTemplates(
+        [FromServices] IMetaEmbeddedSignupService signup, CancellationToken cancellationToken)
+        => Ok(await signup.ListTemplatesAsync(RequireTenantId(), cancellationToken));
+
     private Guid RequireTenantId() =>
         _tenantContext.TenantId ?? throw new InvalidOperationException("Authenticated tenant-settings request has no tenant in scope.");
 }
