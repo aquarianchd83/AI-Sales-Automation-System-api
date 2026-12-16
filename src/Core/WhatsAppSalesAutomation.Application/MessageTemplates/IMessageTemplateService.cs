@@ -47,7 +47,8 @@ public interface IMessageTemplateService
     /// enforced, so the local one follows it. A template that exists on Meta but not
     /// locally is reported in UnmatchedRemoteTemplateNames, never auto-created.
     /// </summary>
-    Task<TemplateSyncResultDto> SyncWithMetaAsync(CancellationToken cancellationToken = default);
+    /// <param name="copyFromOtherAccounts">True only for a person pressing Sync all: templates of an earlier WhatsApp account are copied to the connected one. The hourly job leaves it false.</param>
+    Task<TemplateSyncResultDto> SyncWithMetaAsync(bool copyFromOtherAccounts = false, CancellationToken cancellationToken = default);
 
     /// <summary>Same push-then-pull cycle as <see cref="SyncWithMetaAsync"/>, scoped to one template -
     /// backs the per-row "Sync" button on the Message Templates admin page. Unlike the bulk sync, this

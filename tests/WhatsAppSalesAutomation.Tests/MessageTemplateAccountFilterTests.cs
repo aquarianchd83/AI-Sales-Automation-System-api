@@ -40,6 +40,7 @@ public sealed class MessageTemplateAccountFilterTests : IDisposable
     {
         var whatsApp = Fake.Of<IWhatsAppService>((m, args) => m.Name switch
         {
+            nameof(IWhatsAppService.CreateMessageTemplateAsync) => Task.FromResult(new WhatsAppTemplateSubmitResult(true, "new-id", "PENDING", null)),
             nameof(IWhatsAppService.GetTemplateListAsync) => Task.FromResult(list ?? new WhatsAppTemplateList(Array.Empty<WhatsAppRemoteTemplate>(), true)),
             _ => throw new NotImplementedException(m.Name),
         });
@@ -102,6 +103,34 @@ public sealed class MessageTemplateAccountFilterTests : IDisposable
         await Service(list).SyncWithMetaAsync();
 
         Assert.Equal(Current, (await _db.MessageTemplates.SingleAsync()).WhatsAppBusinessAccountId);
+    }
+
+    [Fact]
+    public async Task A_sync_leaves_templates_of_an_earlier_account_alone()
+    {
+        Add("older", "111", "o1");
+
+        await Service().SyncWithMetaAsync(); // the hourly job: never copies
+
+        var row = await _db.MessageTemplates.SingleAsync();
+        Assert.Equal("111", row.WhatsAppBusinessAccountId);
+        Assert.Equal("o1", row.MetaTemplateId);
+        Assert.Equal(WhatsAppTemplateStatus.Approved, row.WhatsAppTemplateStatus);
+    }
+
+    [Fact]
+    public async Task Sync_all_copies_an_earlier_accounts_template_to_the_connected_account_and_keeps_the_original()
+    {
+        Add("older", "111", "o1");
+
+        await Service().SyncWithMetaAsync(copyFromOtherAccounts: true);
+
+        var rows = await _db.MessageTemplates.OrderByDescending(t => t.WhatsAppBusinessAccountId).ToListAsync();
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(Current, rows[0].WhatsAppBusinessAccountId);
+        Assert.Equal("new-id", rows[0].MetaTemplateId);
+        Assert.Equal("111", rows[1].WhatsAppBusinessAccountId);
+        Assert.Equal("o1", rows[1].MetaTemplateId);
     }
 
     private sealed class Ambient : ITenantContext

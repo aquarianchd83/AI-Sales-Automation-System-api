@@ -31,6 +31,13 @@ public class MessageTemplateConfiguration : IEntityTypeConfiguration<MessageTemp
         // Meta scopes template names by (name, language) within one WhatsApp Business account - the same template name commonly exists
         // once per language, e.g. "welcome_offer" in both en and hi. Every tenant has its own account, so two tenants may use the same
         // name: the index is per tenant.
-        builder.HasIndex(t => new { t.TenantId, t.WhatsAppTemplateName, t.Language }).IsUnique();
+        // A template that is on more than one WhatsApp account has one row per account, so the account is part of the key. Rows not tied to
+        // any account yet keep the old rule on their own (a plain unique index would treat each NULL as different on some databases).
+        builder.HasIndex(t => new { t.TenantId, t.WhatsAppTemplateName, t.Language })
+            .IsUnique()
+            .HasFilter("[WhatsAppBusinessAccountId] IS NULL");
+        builder.HasIndex(t => new { t.TenantId, t.WhatsAppTemplateName, t.Language, t.WhatsAppBusinessAccountId })
+            .IsUnique()
+            .HasFilter("[WhatsAppBusinessAccountId] IS NOT NULL");
     }
 }

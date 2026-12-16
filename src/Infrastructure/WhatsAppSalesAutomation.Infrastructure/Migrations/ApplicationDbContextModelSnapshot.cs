@@ -5826,7 +5826,12 @@ namespace WhatsAppSalesAutomation.Infrastructure.Migrations
                     b.HasIndex("HeaderMediaAssetId");
 
                     b.HasIndex("TenantId", "WhatsAppTemplateName", "Language")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[WhatsAppBusinessAccountId] IS NULL");
+
+                    b.HasIndex("TenantId", "WhatsAppTemplateName", "Language", "WhatsAppBusinessAccountId")
+                        .IsUnique()
+                        .HasFilter("[WhatsAppBusinessAccountId] IS NOT NULL");
 
                     b.ToTable("MessageTemplates", (string)null);
                 });

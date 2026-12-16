@@ -118,7 +118,8 @@ public class MessageTemplateService : IMessageTemplateService
     {
         await _createValidator.ValidateAndThrowAsync(request, cancellationToken);
 
-        var exists = await _context.MessageTemplates.AnyAsync(
+        var currentAccount = await GetCurrentAccountIdAsync(cancellationToken);
+        var exists = await InScope(_context.MessageTemplates, currentAccount).AnyAsync(
             t => t.WhatsAppTemplateName == request.WhatsAppTemplateName && t.Language == request.Language,
             cancellationToken);
         if (exists)
@@ -194,7 +195,7 @@ public class MessageTemplateService : IMessageTemplateService
 
             if (nameChanged || languageChanged)
             {
-                var keyInUse = await _context.MessageTemplates.AnyAsync(
+                var keyInUse = await InScope(_context.MessageTemplates, await GetCurrentAccountIdAsync(cancellationToken)).AnyAsync(
                     t => t.Id != id && t.WhatsAppTemplateName == newName && t.Language == newLanguage,
                     cancellationToken);
                 if (keyInUse)
@@ -320,8 +321,8 @@ public class MessageTemplateService : IMessageTemplateService
         return await ToDtoAsync(template, cancellationToken);
     }
 
-    public async Task<TemplateSyncResultDto> SyncWithMetaAsync(CancellationToken cancellationToken = default) =>
-        await SyncCoreAsync(null, cancellationToken);
+    public async Task<TemplateSyncResultDto> SyncWithMetaAsync(bool copyFromOtherAccounts = false, CancellationToken cancellationToken = default) =>
+        await SyncCoreAsync(null, copyFromOtherAccounts, cancellationToken);
 
     /// <summary>Same push-then-pull cycle as SyncWithMetaAsync, scoped to a single template - the
     /// per-row "Sync" button. Runs the push phase even if the template is inactive (an explicit,
@@ -332,7 +333,7 @@ public class MessageTemplateService : IMessageTemplateService
     {
         await FindOrThrowAsync(id, cancellationToken);
 
-        var result = await SyncCoreAsync(id, cancellationToken);
+        var result = await SyncCoreAsync(id, false, cancellationToken);
 
         // Re-fetch: the phases may have mutated this row (tracked by the same DbContext, so no
         // extra query is strictly needed, but re-reading keeps this resilient to either phase
@@ -356,7 +357,7 @@ public class MessageTemplateService : IMessageTemplateService
     /// 3. Push: create what is not on Meta, send edited wording for what is.
     /// 4. Read Meta's list again (only if step 3 changed something) and take its review status and category.
     /// </summary>
-    private async Task<TemplateSyncResultDto> SyncCoreAsync(Guid? onlyTemplateId, CancellationToken cancellationToken)
+    private async Task<TemplateSyncResultDto> SyncCoreAsync(Guid? onlyTemplateId, bool copyFromOtherAccounts, CancellationToken cancellationToken)
     {
         var list = await _whatsApp.GetTemplateListAsync(cancellationToken);
         if (!list.Connected)
@@ -364,7 +365,10 @@ public class MessageTemplateService : IMessageTemplateService
         if (list.Error is not null)
             return Stopped(notConnected: null, readError: list.Error);
 
-        var scope = _context.MessageTemplates.AsQueryable();
+        // Only this account's templates (and ones not yet tied to any account) are touched. Templates of an earlier account stay exactly as
+        // they were, so connecting another account never moves or resets them.
+        var current = await GetCurrentAccountIdAsync(cancellationToken);
+        var scope = InScope(_context.MessageTemplates, current);
         if (onlyTemplateId is { } id)
             scope = scope.Where(t => t.Id == id);
         var local = await scope.ToListAsync(cancellationToken);
@@ -372,7 +376,11 @@ public class MessageTemplateService : IMessageTemplateService
         var missing = ReconcileWithMeta(local, list.Templates, t => onlyTemplateId is not null || t.IsActive);
         await _context.SaveChangesAsync(cancellationToken);
 
-        var (pushCandidateCount, createdCount, updatedContentCount, pushFailures) = await PushToMetaAsync(onlyTemplateId, cancellationToken);
+        // Only the person pressing "Sync all" copies templates over to a newly connected account; the hourly job never does.
+        if (copyFromOtherAccounts && onlyTemplateId is null && current is not null)
+            await CopyFromOtherAccountsAsync(current, cancellationToken);
+
+        var (pushCandidateCount, createdCount, updatedContentCount, pushFailures) = await PushToMetaAsync(onlyTemplateId, current, cancellationToken);
 
         var remote = list.Templates;
         string? readBackError = null;
@@ -391,9 +399,9 @@ public class MessageTemplateService : IMessageTemplateService
 
         var (remoteCount, matchedCount, statusUpdatedCount, unmatched) = readBackError is not null
             ? (0, 0, 0, (IReadOnlyList<string>)Array.Empty<string>())
-            : await PullFromMetaAsync(remote, onlyTemplateId, cancellationToken);
+            : await PullFromMetaAsync(remote, onlyTemplateId, current, cancellationToken);
 
-        await StampCurrentAccountAsync(onlyTemplateId, cancellationToken);
+        await StampCurrentAccountAsync(onlyTemplateId, current, cancellationToken);
 
         return new TemplateSyncResultDto(
             pushCandidateCount, createdCount, updatedContentCount, pushFailures,
@@ -403,12 +411,11 @@ public class MessageTemplateService : IMessageTemplateService
 
     /// <summary>After a sync, every template that is on Meta is on the connected account (the ones it does not hold were reset to "not on
     /// Meta" in step 2), so record that account on them. A template can then never be offered under an account it does not live on.</summary>
-    private async Task StampCurrentAccountAsync(Guid? onlyTemplateId, CancellationToken cancellationToken)
+    private async Task StampCurrentAccountAsync(Guid? onlyTemplateId, string? current, CancellationToken cancellationToken)
     {
-        var current = await GetCurrentAccountIdAsync(cancellationToken);
         if (current is null) return;
 
-        var scope = _context.MessageTemplates.Where(t => t.MetaTemplateId != null && t.WhatsAppBusinessAccountId != current);
+        var scope = _context.MessageTemplates.Where(t => t.MetaTemplateId != null && t.WhatsAppBusinessAccountId == null);
         if (onlyTemplateId is { } id)
             scope = scope.Where(t => t.Id == id);
         var rows = await scope.ToListAsync(cancellationToken);
@@ -417,6 +424,49 @@ public class MessageTemplateService : IMessageTemplateService
             t.WhatsAppBusinessAccountId = current;
         await _context.SaveChangesAsync(cancellationToken);
     }
+
+    /// <summary>Templates are kept per WhatsApp account. A template an earlier account holds and the connected account does not is copied
+    /// here as a new, not-yet-sent template, so the earlier account's own copy is left untouched. The push step then creates it on Meta.</summary>
+    private async Task CopyFromOtherAccountsAsync(string current, CancellationToken cancellationToken)
+    {
+        var mine = await InScope(_context.MessageTemplates, current)
+            .Select(t => new { t.WhatsAppTemplateName, t.Language })
+            .ToListAsync(cancellationToken);
+        var taken = new HashSet<(string, string)>(mine.Select(t => (t.WhatsAppTemplateName.ToUpperInvariant(), t.Language.ToUpperInvariant())));
+
+        var others = await _context.MessageTemplates.AsNoTracking()
+            .Where(t => t.WhatsAppBusinessAccountId != null && t.WhatsAppBusinessAccountId != current && t.IsActive)
+            .OrderByDescending(t => t.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+        var copied = false;
+        foreach (var source in others)
+        {
+            if (!taken.Add((source.WhatsAppTemplateName.ToUpperInvariant(), source.Language.ToUpperInvariant())))
+                continue;
+            _context.MessageTemplates.Add(new MessageTemplate
+            {
+                Name = source.Name,
+                Language = source.Language,
+                Category = source.Category,
+                WhatsAppTemplateName = source.WhatsAppTemplateName,
+                BodyText = source.BodyText,
+                HeaderMediaAssetId = source.HeaderMediaAssetId,
+                WhatsAppTemplateStatus = WhatsAppTemplateStatus.Pending,
+                IsActive = true,
+            });
+            copied = true;
+        }
+
+        if (copied)
+            await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>The templates a tenant is working with: those of the connected account plus ones not tied to any account yet.</summary>
+    private static IQueryable<MessageTemplate> InScope(IQueryable<MessageTemplate> query, string? current) =>
+        current is null
+            ? query.Where(t => t.WhatsAppBusinessAccountId == null)
+            : query.Where(t => t.WhatsAppBusinessAccountId == null || t.WhatsAppBusinessAccountId == current);
 
     private static TemplateSyncResultDto Stopped(string? notConnected, string? readError) =>
         new(0, 0, 0, Array.Empty<TemplatePushFailureDto>(), 0, 0, 0, Array.Empty<string>(), 0,
@@ -452,7 +502,6 @@ public class MessageTemplateService : IMessageTemplateService
 
             // An id Meta does not have: whatever status we held was not this account's. Start over as a new template.
             template.MetaTemplateId = null;
-            template.WhatsAppBusinessAccountId = null;
             template.LastPushedBodyText = null;
             template.HeaderOnMeta = false;
             template.WhatsAppTemplateStatus = WhatsAppTemplateStatus.Pending;
@@ -469,9 +518,9 @@ public class MessageTemplateService : IMessageTemplateService
     /// <paramref name="onlyTemplateId"/> narrows this to a single template for SyncOneAsync (the
     /// active-only filter is skipped in that case - see SyncOneAsync's doc comment).</summary>
     private async Task<(int CandidateCount, int CreatedCount, int UpdatedCount, IReadOnlyList<TemplatePushFailureDto> Failures)> PushToMetaAsync(
-        Guid? onlyTemplateId, CancellationToken cancellationToken)
+        Guid? onlyTemplateId, string? current, CancellationToken cancellationToken)
     {
-        var query = _context.MessageTemplates.AsQueryable();
+        var query = InScope(_context.MessageTemplates, current);
         query = onlyTemplateId is { } id
             ? query.Where(t => t.Id == id)
             : query.Where(t => t.IsActive);
@@ -550,12 +599,12 @@ public class MessageTemplateService : IMessageTemplateService
     /// the remote list is still fetched in full (Meta has no single-template-by-name lookup that's
     /// cheaper than the list call), but only that one row can be updated locally.</summary>
     private async Task<(int RemoteCount, int MatchedCount, int StatusUpdatedCount, IReadOnlyList<string> Unmatched)> PullFromMetaAsync(
-        IReadOnlyList<WhatsAppRemoteTemplate> remoteTemplates, Guid? onlyTemplateId, CancellationToken cancellationToken)
+        IReadOnlyList<WhatsAppRemoteTemplate> remoteTemplates, Guid? onlyTemplateId, string? current, CancellationToken cancellationToken)
     {
         if (remoteTemplates.Count == 0)
             return (0, 0, 0, Array.Empty<string>());
 
-        var localQuery = _context.MessageTemplates.AsQueryable();
+        var localQuery = InScope(_context.MessageTemplates, current);
         if (onlyTemplateId is { } id)
             localQuery = localQuery.Where(t => t.Id == id);
         var localTemplates = await localQuery.ToListAsync(cancellationToken);
