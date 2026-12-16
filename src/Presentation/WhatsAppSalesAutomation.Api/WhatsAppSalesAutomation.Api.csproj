@@ -28,6 +28,15 @@
     </PackageReference>
   </ItemGroup>
 
+  <!-- App_Data holds the server's encryption keys and uploaded media. Never put the developer's copy in a publish, so a
+       publish cannot overwrite or mix in the server's own files. -->
+  <ItemGroup>
+    <Content Remove="App_Data/**" />
+    <None Remove="App_Data/**" />
+    <Content Update="App_Data/**" CopyToPublishDirectory="Never" />
+    <None Update="App_Data/**" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../../Core/WhatsAppSalesAutomation.Application/WhatsAppSalesAutomation.Application.csproj" />
     <ProjectReference Include="../../Infrastructure/WhatsAppSalesAutomation.Infrastructure/WhatsAppSalesAutomation.Infrastructure.csproj" />
