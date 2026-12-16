@@ -1,3 +1,4 @@
+using WhatsAppSalesAutomation.Application.MessageTemplates;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using WhatsAppSalesAutomation.Application.Compliance;
@@ -24,6 +25,7 @@ public class LeadFollowUpService : ILeadFollowUpService
     private readonly IConversationService _conversations;
     private readonly ITenantContext _tenantContext;
     private readonly ITemplateSendPolicy? _templatePolicy;
+    private readonly ITenantWhatsAppConfigProvider? _whatsAppConfig;
     private readonly IQuotaGate _quota;
     private readonly ITenantConfigOverrideProvider _tenantConfig;
     private readonly ITenantTimeZoneProvider _tenantTimeZone;
@@ -43,9 +45,11 @@ public class LeadFollowUpService : ILeadFollowUpService
         IValidator<ScheduleLeadFollowUpRequest> scheduleValidator,
         ILogger<LeadFollowUpService> logger,
         IMediaStorageService? mediaStorage = null,
-        ITemplateSendPolicy? templatePolicy = null)
+        ITemplateSendPolicy? templatePolicy = null,
+        ITenantWhatsAppConfigProvider? whatsAppConfig = null)
     {
         _templatePolicy = templatePolicy;
+        _whatsAppConfig = whatsAppConfig;
         _context = context;
         _dateTime = dateTime;
         _whatsApp = whatsApp;
@@ -147,6 +151,8 @@ public class LeadFollowUpService : ILeadFollowUpService
             ?? throw Invalid(nameof(request.MessageTemplateId), "Message template not found.");
         if (!IsUsable(template))
             throw Invalid(nameof(request.MessageTemplateId), "Choose an approved, active message template - WhatsApp only allows those for a message the business starts.");
+        if (!TemplateAccountScope.BelongsToAccount(template, await TemplateAccountScope.GetCurrentAccountIdAsync(_whatsAppConfig, cancellationToken)))
+            throw Invalid(nameof(request.MessageTemplateId), TemplateAccountScope.OtherAccountMessage);
 
         var alreadySent = await _context.LeadFollowUps.CountAsync(f => f.LeadId == leadId && f.Status == LeadFollowUpStatus.Sent, cancellationToken);
         if (alreadySent >= LeadFollowUpPolicy.MaxSentPerLead)
