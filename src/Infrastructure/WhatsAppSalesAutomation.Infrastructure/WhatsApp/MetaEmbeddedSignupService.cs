@@ -493,17 +493,21 @@ public class MetaEmbeddedSignupService : IMetaEmbeddedSignupService
 
     private async Task<(MetaTemplateSummaryDto? Summary, MetaErrorInfo? Error)> GetTemplatesAsync(string wabaId, string token, CancellationToken cancellationToken)
     {
-        var call = await SendAsync(HttpMethod.Get, $"{Uri.EscapeDataString(wabaId)}/message_templates?fields=name,status&limit=250", token, null, cancellationToken);
+        var call = await SendAsync(HttpMethod.Get, $"{Uri.EscapeDataString(wabaId)}/message_templates?fields=name,language,status,category&limit=250", token, null, cancellationToken);
         if (call.Error is not null)
             return (null, call.Error);
 
         int total = 0, approved = 0, pending = 0, rejected = 0;
+        var items = new List<MetaTemplateItemDto>();
         if (call.Json!.Value.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
         {
             foreach (var t in data.EnumerateArray())
             {
                 total++;
-                switch ((t.TryGetProperty("status", out var s) ? s.GetString() : null)?.ToUpperInvariant())
+                string Text(string name) => t.TryGetProperty(name, out var v) ? v.GetString() ?? string.Empty : string.Empty;
+                var status = Text("status").ToUpperInvariant();
+                items.Add(new MetaTemplateItemDto(Text("name"), Text("language"), status, Text("category").ToUpperInvariant()));
+                switch (status)
                 {
                     case "APPROVED": approved++; break;
                     case "REJECTED" or "DISABLED" or "PAUSED": rejected++; break;
@@ -511,7 +515,8 @@ public class MetaEmbeddedSignupService : IMetaEmbeddedSignupService
                 }
             }
         }
-        return (new MetaTemplateSummaryDto(total, approved, pending, rejected), null);
+        return (new MetaTemplateSummaryDto(total, approved, pending, rejected,
+            items.OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Language).ToList()), null);
     }
 
     private async Task<(JsonElement? Json, MetaErrorInfo? Error)> SendAsync(

@@ -72,7 +72,10 @@ public record MetaIssueDto(
 
 public record MetaSignupStepDto(string Key, string Title, MetaSignupStepStatus Status, string? Detail);
 
-public record MetaTemplateSummaryDto(int Total, int Approved, int Pending, int Rejected);
+/// <summary>One message template as Meta holds it on the connected account.</summary>
+public record MetaTemplateItemDto(string Name, string Language, string Status, string Category);
+
+public record MetaTemplateSummaryDto(int Total, int Approved, int Pending, int Rejected, IReadOnlyList<MetaTemplateItemDto> Items);
 
 /// <summary>Everything the screen needs to launch Meta's Embedded Signup. Nothing here is a secret (the App ID and the
 /// configuration ID appear in the browser by design).</summary>
