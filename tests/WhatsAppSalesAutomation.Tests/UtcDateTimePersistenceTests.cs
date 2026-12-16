@@ -64,7 +64,6 @@ public sealed class UtcDateTimePersistenceTests : IDisposable
         CreatedAt = new DateTime(2026, 10, 20, 7, 30, 15, DateTimeKind.Utc),
         StartedAt = new DateTime(2026, 10, 21, 4, 0, 0, DateTimeKind.Utc),
         StoppedAt = null,
-        // 10:00 on the tenant's own clock - the Kind it arrives with must not turn it into an instant.
         ScheduledStartAt = new DateTime(2026, 11, 25, 10, 0, 0, DateTimeKind.Utc)
     };
 
@@ -91,16 +90,16 @@ public sealed class UtcDateTimePersistenceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_wall_clock_column_comes_back_unspecified_with_its_digits_unchanged()
+    public async Task A_scheduled_start_comes_back_as_a_utc_instant()
     {
         var loaded = await SaveAndReloadAsync(NewCampaign());
 
-        Assert.Equal(DateTimeKind.Unspecified, loaded.ScheduledStartAt!.Value.Kind);
-        Assert.Equal(new DateTime(2026, 11, 25, 10, 0, 0), loaded.ScheduledStartAt.Value);
+        Assert.Equal(DateTimeKind.Utc, loaded.ScheduledStartAt!.Value.Kind);
+        Assert.Equal(new DateTime(2026, 11, 25, 10, 0, 0, DateTimeKind.Utc), loaded.ScheduledStartAt.Value);
     }
 
     [Fact]
-    public async Task A_serialized_entity_date_ends_with_z_and_the_wall_clock_one_does_not()
+    public async Task Every_serialized_campaign_date_ends_with_z_including_the_scheduled_start()
     {
         var loaded = await SaveAndReloadAsync(NewCampaign());
 
@@ -110,7 +109,7 @@ public sealed class UtcDateTimePersistenceTests : IDisposable
         Assert.Equal("2026-10-20T07:30:15Z", json.GetProperty("createdAt").GetString());
         Assert.Equal("2026-10-21T04:00:00Z", json.GetProperty("startedAt").GetString());
         Assert.Equal(JsonValueKind.Null, json.GetProperty("stoppedAt").ValueKind);
-        Assert.Equal("2026-11-25T10:00:00", json.GetProperty("scheduledStartAt").GetString());
+        Assert.Equal("2026-11-25T10:00:00Z", json.GetProperty("scheduledStartAt").GetString());
     }
 
     [Fact]
@@ -118,7 +117,7 @@ public sealed class UtcDateTimePersistenceTests : IDisposable
     {
         var wallClock = new HashSet<string>
         {
-            "Campaign.ScheduledStartAt", "AutoCampaignEnrollment.ExecutionDateLocal",
+            "AutoCampaignEnrollment.ExecutionDateLocal",
             "LeadDiscoveryExecution.ProcessingDate", "LeadDiscoveryLockTransition.ProcessingDate", "LeadDiscoveryGeneratedCampaign.ProcessingDate"
         };
 
@@ -160,15 +159,25 @@ public sealed class UtcDateTimePersistenceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("2026-11-25T10:00:00")]
     [InlineData("2026-11-25T10:00:00Z")]
-    [InlineData("2026-11-25T10:00:00+05:30")]
-    public void A_scheduled_start_in_a_request_keeps_its_digits_whatever_zone_is_attached(string text)
+    [InlineData("2026-11-25T15:30:00+05:30")]
+    [InlineData("2026-11-25T05:00:00-05:00")]
+    public void A_scheduled_start_in_a_request_is_read_as_the_instant_it_names(string text)
     {
         var request = JsonSerializer.Deserialize<CreateCampaignRequest>($"{{\"name\":\"x\",\"scheduledStartAt\":\"{text}\"}}", ControllerOptions())!;
 
-        Assert.Equal(new DateTime(2026, 11, 25, 10, 0, 0), request.ScheduledStartAt);
-        Assert.Equal(DateTimeKind.Unspecified, request.ScheduledStartAt!.Value.Kind);
+        Assert.Equal(new DateTime(2026, 11, 25, 10, 0, 0, DateTimeKind.Utc), request.ScheduledStartAt);
+        Assert.Equal(DateTimeKind.Utc, request.ScheduledStartAt!.Value.Kind);
+    }
+
+    [Theory]
+    [InlineData("2026-11-25T10:00:00")]
+    [InlineData("2026-11-25")]
+    [InlineData("not a date")]
+    public void A_scheduled_start_with_no_timezone_is_rejected(string text)
+    {
+        Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<CreateCampaignRequest>($"{{\"name\":\"x\",\"scheduledStartAt\":\"{text}\"}}", ControllerOptions()));
     }
 
     [Fact]

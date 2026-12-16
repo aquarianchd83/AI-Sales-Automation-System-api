@@ -7,18 +7,14 @@ namespace WhatsAppSalesAutomation.Application.Campaigns;
 
 public class CreateCampaignRequestValidator : AbstractValidator<CreateCampaignRequest>
 {
-    public CreateCampaignRequestValidator(ITenantTimeZoneProvider tenantTimeZone)
+    public CreateCampaignRequestValidator(IDateTimeProvider dateTime)
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
         RuleFor(x => x.Description).MaximumLength(2000);
 
-        // Compared against the tenant's own local "now" (ITenantTimeZoneProvider), not UtcNow:
-        // ScheduledStartAt is pinned to the tenant's own timezone (see Campaign.ScheduledStartAt) -
-        // comparing those digits against a UTC clock would be wrong by up to the tenant's own UTC
-        // offset near midnight, which is exactly the bug this pinning exists to prevent. MustAsync
-        // rather than GreaterThan since resolving "now" requires an ambient-tenant DB read.
+        // ScheduledStartAt is a real instant (UTC), so it is compared against the real clock.
         RuleFor(x => x.ScheduledStartAt)
-            .MustAsync(async (value, cancellationToken) => value!.Value > await tenantTimeZone.GetLocalNowAsync(cancellationToken))
+            .Must(value => value!.Value > dateTime.UtcNow)
             .When(x => x.ScheduledStartAt.HasValue)
             .WithMessage("Scheduled start must be in the future.");
     }
@@ -26,16 +22,15 @@ public class CreateCampaignRequestValidator : AbstractValidator<CreateCampaignRe
 
 public class UpdateCampaignRequestValidator : AbstractValidator<UpdateCampaignRequest>
 {
-    public UpdateCampaignRequestValidator(ITenantTimeZoneProvider tenantTimeZone)
+    public UpdateCampaignRequestValidator(IDateTimeProvider dateTime)
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
         RuleFor(x => x.Description).MaximumLength(2000);
 
         // A null ScheduledStartAt is fine (see CampaignService.UpdateAsync - it falls the campaign
-        // back to Draft), but a non-null one must still be in the tenant's own future, same as on
-        // create - see CreateCampaignRequestValidator's own comment.
+        // back to Draft), but a non-null one must still be in the future, same as on create.
         RuleFor(x => x.ScheduledStartAt)
-            .MustAsync(async (value, cancellationToken) => value!.Value > await tenantTimeZone.GetLocalNowAsync(cancellationToken))
+            .Must(value => value!.Value > dateTime.UtcNow)
             .When(x => x.ScheduledStartAt.HasValue)
             .WithMessage("Scheduled start must be in the future.");
     }

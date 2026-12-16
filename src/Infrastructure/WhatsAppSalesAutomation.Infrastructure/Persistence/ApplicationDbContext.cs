@@ -338,8 +338,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, Applicati
 
         builder.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
 
-        // The wall-clock columns (tenant-local digits or calendar dates, not instants) opt out of the UTC convention above.
-        builder.Entity<Campaign>().Property(c => c.ScheduledStartAt).HasConversion<WallClockDateTimeConverter>();
+        // The wall-clock columns (tenant-local digits or calendar dates, not instants - Campaign.ScheduledStartAt is no longer one of them) opt out of the UTC convention above.
         builder.Entity<AutoCampaignEnrollment>().Property(e => e.ExecutionDateLocal).HasConversion<WallClockDateTimeConverter>();
         builder.Entity<LeadDiscoveryExecution>().Property(e => e.ProcessingDate).HasConversion<WallClockDateTimeConverter>();
         builder.Entity<LeadDiscoveryLockTransition>().Property(e => e.ProcessingDate).HasConversion<WallClockDateTimeConverter>();

@@ -14,20 +14,12 @@ public class Campaign : BaseEntity, ITenantOwned
     public CampaignStatus Status { get; set; } = CampaignStatus.Draft;
 
     /// <summary>
-    /// PINNED TO THIS TENANT'S OWN LOCAL TIME (Tenant.Timezone, defaulting to India Standard Time for
-    /// a tenant who hasn't set one) - unlike every other timestamp on this entity, which is a true UTC
-    /// system timestamp. This is deliberate: leaving a user-facing "which day should this start"
-    /// field to whatever offset a client happens to send caused a real bug - a client that computes
-    /// UTC-of-local-midnight before sending (the default behaviour of most JS date pickers) would
-    /// land on the previous UTC calendar day, and a server-side comparison against
-    /// <c>DateTime.UtcNow</c> would then be off by up to the tenant's own UTC offset.
-    /// Compare this value only against <c>ITenantTimeZoneProvider.GetLocalNowAsync</c>, never
-    /// <c>UtcNow</c> (nor the platform-wide <c>IDateTimeProvider.IstNow</c> directly - that's now only
-    /// the fallback ITenantTimeZoneProvider itself uses for a tenant with no timezone set) - see
-    /// <c>CampaignService.StartAsync</c> and <c>CampaignSendService.ProcessInitialSendsAsync</c>.
-    /// Originally this platform's entire customer base was India-only and this field was a bare IST
-    /// pin; per-tenant timezones (Tenant.Timezone) generalized that same pinning idea rather than
-    /// replacing it - an existing tenant who never sets one keeps the exact original behavior.
+    /// When the campaign should start, as a real instant in UTC like every other timestamp here. The API sends and accepts it
+    /// with a "Z"/offset (a value with no zone is rejected) and the screens show it in the business's own timezone with a label
+    /// ("5:00 PM IST"). Compared with <c>IDateTimeProvider.UtcNow</c>. Before December 2026 this held the tenant's wall-clock
+    /// digits instead; the CampaignStartAtToUtc migration converted existing rows using each tenant's timezone.
+    /// A Scheduled campaign more than <c>CampaignScheduling.MissedStartGrace</c> past this time is "missed" and is not
+    /// started by the job - the tenant confirms first.
     /// </summary>
     public DateTime? ScheduledStartAt { get; set; }
 

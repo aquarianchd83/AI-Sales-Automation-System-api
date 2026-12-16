@@ -43,11 +43,17 @@ public interface ICampaignService
     /// <summary>
     /// Callable on Draft, Paused or Stopped. Validates the campaign is sendable (an active Initial
     /// step referencing an Approved template, every active step within the configured media count)
-    /// and moves it to Running, or to Scheduled if <c>ScheduledStartAt</c> is in the future. Resuming
+    /// and moves it to Running, or to Scheduled if <c>ScheduledStartAt</c> is in the future. A never-started campaign whose start time passed more than the grace period ago is refused (use <see cref="StartNowAsync"/>). Resuming
     /// a Stopped campaign clears StoppedAt but does not revive the individual CampaignCustomers
     /// StopAsync force-completed - see its remarks.
     /// </summary>
     Task<CampaignDto> StartAsync(Guid campaignId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Draft, Scheduled, Paused or Stopped. Starts the campaign right now whatever its start time says - the confirmation for a
+    /// campaign whose start time was missed, or that was created after its start time. Starting twice is harmless.
+    /// </summary>
+    Task<CampaignDto> StartNowAsync(Guid campaignId, CancellationToken cancellationToken = default);
 
     Task<CampaignDto> PauseAsync(Guid campaignId, CancellationToken cancellationToken = default);
 

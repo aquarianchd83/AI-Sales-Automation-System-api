@@ -148,6 +148,7 @@ public static class DependencyInjection
         services.AddScoped<IMessageTemplateService, MessageTemplateService>();
         services.AddScoped<ICampaignService, CampaignService>();
         services.AddScoped<ICampaignSendService, CampaignSendService>();
+        services.AddScoped<ICampaignReadinessService, CampaignReadinessService>();
         services.AddScoped<WhatsAppSalesAutomation.Application.SendIssues.ISendIssueLog, WhatsAppSalesAutomation.Application.SendIssues.SendIssueLog>();
         services.AddScoped<WhatsAppSalesAutomation.Application.SendIssues.ISendIssueScanner, WhatsAppSalesAutomation.Application.SendIssues.SendIssueScanner>();
         services.AddScoped<WhatsAppSalesAutomation.Application.SendIssues.ISendIssueQueryService, WhatsAppSalesAutomation.Application.SendIssues.SendIssueQueryService>();

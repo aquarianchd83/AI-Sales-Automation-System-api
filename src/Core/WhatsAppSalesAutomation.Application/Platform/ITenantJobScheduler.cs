@@ -57,4 +57,9 @@ public interface ITenantJobScheduler
     /// itself), so the console can show them as platform-scoped instead of leaving an operator to wonder
     /// why they have no tenant.</summary>
     IReadOnlyList<RecurringJobRegistrationState> GetPlatformJobs();
+
+    /// <summary>The first moment at or after <paramref name="fromUtc"/> that a job with this cron expression fires, in UTC
+    /// (recurring jobs here run on UTC time), or null when it never does or cannot be worked out. The default says "unknown"
+    /// so simple test doubles keep working.</summary>
+    DateTime? GetNextOccurrenceUtc(string cronExpression, DateTime fromUtc) => null;
 }

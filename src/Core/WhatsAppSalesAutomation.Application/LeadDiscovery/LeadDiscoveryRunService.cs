@@ -11,6 +11,7 @@ using WhatsAppSalesAutomation.Application.Common.Options;
 using WhatsAppSalesAutomation.Application.Consent;
 using WhatsAppSalesAutomation.Application.LeadDiscovery.Execution;
 using WhatsAppSalesAutomation.Application.Quota;
+using WhatsAppSalesAutomation.Application.Tenancy;
 using WhatsAppSalesAutomation.Domain.Entities.Campaigns;
 using WhatsAppSalesAutomation.Domain.Entities.Customers;
 using WhatsAppSalesAutomation.Domain.Entities.LeadDiscovery;
@@ -1588,9 +1589,10 @@ public class LeadDiscoveryRunService : ILeadDiscoveryRunService
             Status = CampaignStatus.Draft,
             // The profile's own choice, not the referred campaign's schedule - see
             // LeadDiscoveryProfile.AutoCampaignStartMode.
+            // The profile's time is on the tenant's own clock ("9:30 AM tomorrow"); the campaign stores the real instant.
             ScheduledStartAt = run.Profile.AutoCampaignStartMode == LeadDiscoveryCampaignStartMode.NextDayWithTime
                 && run.Profile.AutoCampaignStartTime is { } startTime
-                ? execution.ProcessingDate.Date.AddDays(1) + startTime
+                ? TenantLocalTime.ToUtc(execution.ProcessingDate.Date.AddDays(1) + startTime, await _tenantTimeZone.GetTimeZoneAsync(cancellationToken))
                 : null,
             CreatedBy = source.CreatedBy,
             TargetAudienceFilterJson = JsonSerializer.Serialize(new
