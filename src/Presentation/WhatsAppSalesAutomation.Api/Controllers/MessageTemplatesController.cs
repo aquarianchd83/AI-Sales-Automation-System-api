@@ -58,7 +58,7 @@ public class MessageTemplatesController : ControllerBase
     [HttpPost("sync")]
     [Authorize(Roles = AppRoles.Admin)]
     public async Task<ActionResult<TemplateSyncResultDto>> Sync(CancellationToken cancellationToken)
-        => Ok(await _templateService.SyncWithMetaAsync(cancellationToken));
+        => Ok(await _templateService.SyncWithMetaAsync(true, cancellationToken));
 
     /// <summary>Same push-then-pull cycle as <see cref="Sync"/>, scoped to one template - the per-row
     /// "Sync" button on the Message Templates admin page.</summary>
