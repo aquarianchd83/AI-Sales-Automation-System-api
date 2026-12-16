@@ -97,6 +97,12 @@ public record CompleteMetaSignupRequest(
     string? ClientStep,
     string? ClientErrorMessage);
 
+/// <summary>One template as Meta holds it. Status is plain English: Approved, Awaiting Meta or Rejected.</summary>
+public record MetaTemplateItemDto(string Name, string Language, string Status, string Note);
+
+/// <summary>The templates on the connected WhatsApp account, read from Meta just now. <see cref="Error"/> is a plain-language reason when Meta could not be read.</summary>
+public record MetaTemplateListDto(string? WhatsAppBusinessAccountId, IReadOnlyList<MetaTemplateItemDto> Templates, string? Error);
+
 public record MetaSignupResultDto(
     string Status,
     IReadOnlyList<MetaSignupStepDto> Steps,
@@ -128,4 +134,7 @@ public interface IMetaEmbeddedSignupService
 
     /// <summary>Re-runs the steps after authorization with the stored token (registration, notifications, templates, final check).</summary>
     Task<MetaSignupResultDto> ResumeAsync(Guid tenantId, CancellationToken cancellationToken = default);
+
+    /// <summary>The templates Meta holds for the connected WhatsApp account, read live. Read-only.</summary>
+    Task<MetaTemplateListDto> ListTemplatesAsync(Guid tenantId, CancellationToken cancellationToken = default);
 }
