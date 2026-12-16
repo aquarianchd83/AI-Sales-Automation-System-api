@@ -43,23 +43,36 @@ public record TenantJobDefinition(
 /// </summary>
 public static class TenantJobCatalog
 {
+    /// <summary>How often the campaign sending jobs look for work: every 5 minutes. A once-a-day default left a scheduled
+    /// campaign waiting for hours past its start time, so the old once-a-day values are listed in <see cref="OldDailyCrons"/>
+    /// for the migration that moves existing tenants over.</summary>
+    public const string PollCron = "*/5 * * * *";
+
+    /// <summary>The previous once-a-day defaults, by job type. Only a schedule still equal to one of these was never changed by a person.</summary>
+    public static readonly IReadOnlyDictionary<string, string> OldDailyCrons = new Dictionary<string, string>
+    {
+        [TenantJobTypes.CampaignInitialSends] = "0 6 * * *",
+        [TenantJobTypes.CampaignFollowUps] = "0 7 * * *",
+        [TenantJobTypes.CampaignSendRetries] = "0 8 * * *",
+    };
+
     public static readonly IReadOnlyList<TenantJobDefinition> All = new[]
     {
         new TenantJobDefinition(
             TenantJobTypes.CampaignInitialSends,
             "Campaign initial sends",
             "Sends the first message of each campaign step to customers who have just become due.",
-            "0 6 * * *"),
+            TenantJobCatalog.PollCron),
         new TenantJobDefinition(
             TenantJobTypes.CampaignFollowUps,
             "Campaign follow-ups",
             "Sends scheduled follow-up messages to customers who did not respond to an earlier step.",
-            "0 7 * * *"),
+            TenantJobCatalog.PollCron),
         new TenantJobDefinition(
             TenantJobTypes.CampaignSendRetries,
             "Campaign send retries",
             "Retries sends that failed transiently (WhatsApp API errors, rate limits).",
-            "0 8 * * *"),
+            TenantJobCatalog.PollCron),
         new TenantJobDefinition(
             TenantJobTypes.CampaignCompletion,
             "Campaign completion",

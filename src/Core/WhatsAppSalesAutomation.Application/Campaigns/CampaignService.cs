@@ -18,6 +18,7 @@ public class CampaignService : ICampaignService
 {
     private readonly IApplicationDbContext _context;
     private readonly ITenantJobProvisioner _jobProvisioner;
+    private readonly ITenantJobScheduler? _jobScheduler;
     private readonly ILogger<CampaignService> _logger;
     private readonly IDateTimeProvider _dateTime;
     private readonly ITenantContext _tenantContext;
@@ -43,8 +44,10 @@ public class CampaignService : ICampaignService
         IValidator<SetCampaignAudienceRequest> audienceValidator,
         ITenantJobProvisioner jobProvisioner,
         ILogger<CampaignService> logger,
-        ITemplateSendPolicy? templatePolicy = null)
+        ITemplateSendPolicy? templatePolicy = null,
+        ITenantJobScheduler? jobScheduler = null)
     {
+        _jobScheduler = jobScheduler;
         _templatePolicy = templatePolicy;
         _jobProvisioner = jobProvisioner;
         _logger = logger;
@@ -452,6 +455,55 @@ public class CampaignService : ICampaignService
         // still-Pending customers, and to anyone re-attached to it after this call.
         campaign.StoppedAt = null;
 
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return await BuildDtoAsync(campaign, cancellationToken);
+    }
+
+    public async Task<CampaignStartInfoDto> GetStartInfoAsync(Guid campaignId, CancellationToken cancellationToken = default)
+    {
+        var campaign = await LoadCampaignAsync(campaignId, cancellationToken);
+        if (campaign.Status != CampaignStatus.Scheduled)
+            return new CampaignStartInfoDto("NotScheduled", campaign.ScheduledStartAt, null, null, null);
+
+        var schedule = await _context.TenantJobSchedules.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.JobType == TenantJobTypes.CampaignInitialSends, cancellationToken);
+        if (schedule is null || !schedule.IsEnabled)
+            return new CampaignStartInfoDto("Off", campaign.ScheduledStartAt, null, null, schedule?.CronExpression);
+
+        DateTime? next = null;
+        if (_jobScheduler is not null && _tenantContext.TenantId is { } tenantId)
+        {
+            var id = TenantJobCatalog.RecurringJobId(TenantJobTypes.CampaignInitialSends, tenantId);
+            if (_jobScheduler.GetRegistrations(new[] { id }).TryGetValue(id, out var state))
+                next = state.NextExecutionUtc;
+            else
+                return new CampaignStartInfoDto("Off", campaign.ScheduledStartAt, null, null, schedule.CronExpression);
+        }
+
+        var minutes = MinutesBetweenChecks(schedule.CronExpression);
+        var status = minutes is > 0 and <= 15 ? "OnTime" : "Slow";
+        return new CampaignStartInfoDto(status, campaign.ScheduledStartAt, minutes, next, schedule.CronExpression);
+    }
+
+    /// <summary>Minutes between runs for the simple "every N minutes" forms (<c>* * * * *</c>, <c>*/5 * * * *</c>); null for anything else (hourly, daily...).</summary>
+    public static int? MinutesBetweenChecks(string? cron)
+    {
+        var fields = (cron ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (fields.Length != 5 || fields.Skip(1).Any(f => f != "*"))
+            return null;
+        if (fields[0] == "*")
+            return 1;
+        return fields[0].StartsWith("*/") && int.TryParse(fields[0][2..], out var n) && n > 0 ? n : null;
+    }
+
+    public async Task<CampaignDto> StartNowAsync(Guid campaignId, CancellationToken cancellationToken = default)
+    {
+        var campaign = await LoadCampaignAsync(campaignId, cancellationToken);
+        RequireStatus(campaign, "start now", CampaignStatus.Scheduled);
+
+        campaign.Status = CampaignStatus.Running;
+        campaign.StartedAt ??= _dateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
 
         return await BuildDtoAsync(campaign, cancellationToken);

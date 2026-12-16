@@ -85,6 +85,20 @@ public class CampaignsController : ControllerBase
     public async Task<ActionResult<CampaignDto>> Start(Guid id, CancellationToken cancellationToken)
         => Ok(await _campaignService.StartAsync(id, cancellationToken));
 
+    /// <summary>How a Scheduled campaign gets picked up: scheduler on/off and how often it checks. Meant for the campaign page.</summary>
+    [HttpGet("{id:guid}/start-info")]
+    public async Task<ActionResult<CampaignStartInfoDto>> GetStartInfo(Guid id, CancellationToken cancellationToken)
+        => Ok(await _campaignService.GetStartInfoAsync(id, cancellationToken));
+
+    /// <summary>Skips the wait for a Scheduled campaign: it becomes Running and its first sends go out now.</summary>
+    [HttpPost("{id:guid}/start-now")]
+    public async Task<ActionResult<CampaignDto>> StartNow(Guid id, CancellationToken cancellationToken)
+    {
+        var dto = await _campaignService.StartNowAsync(id, cancellationToken);
+        await _sendService.ProcessInitialSendsAsync(id, cancellationToken);
+        return Ok(dto);
+    }
+
     [HttpPost("{id:guid}/pause")]
     public async Task<ActionResult<CampaignDto>> Pause(Guid id, CancellationToken cancellationToken)
         => Ok(await _campaignService.PauseAsync(id, cancellationToken));

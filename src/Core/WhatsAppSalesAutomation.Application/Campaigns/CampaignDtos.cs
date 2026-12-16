@@ -202,6 +202,17 @@ public record CampaignConsentCheckDto(
     int Blocked,
     IReadOnlyList<CampaignStepRecipientDto> BlockedRecipients);
 
+/// <summary>What the tenant should be told about how a Scheduled campaign gets started. <see cref="Status"/> is
+/// <c>NotScheduled</c> (nothing to say), <c>OnTime</c> (the scheduler checks often), <c>Slow</c> (it checks rarely, so the
+/// campaign may start long after its time) or <c>Off</c> (the scheduler is switched off, nothing will start it). Times are UTC instants;
+/// the screen shows them in the viewer's own timezone.</summary>
+public record CampaignStartInfoDto(
+    string Status,
+    DateTime? ScheduledStartAt,
+    int? CheckEveryMinutes,
+    DateTime? NextCheckUtc,
+    string? CronExpression);
+
 /// <summary>One labelled fact inside a journey step.</summary>
 public record CampaignJourneyDetailDto(string Label, string Value);
 
