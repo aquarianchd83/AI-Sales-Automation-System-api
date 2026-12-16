@@ -431,17 +431,25 @@ public class CampaignService : ICampaignService
 
         await ValidateSendableAsync(campaign, cancellationToken);
 
-        // ScheduledStartAt is pinned to this tenant's own local time (see
-        // Campaign.ScheduledStartAt), compared against ITenantTimeZoneProvider's tenant-aware "now",
-        // not UtcNow. StartedAt is a true system timestamp and stays UTC.
-        if (campaign.ScheduledStartAt is { } scheduled && scheduled > await _tenantTimeZone.GetLocalNowAsync(cancellationToken))
+        var now = _dateTime.UtcNow;
+
+        // A campaign that has never run and whose start time slipped past the grace period is not started by a bare Start
+        // press: the person must say "Start now" (StartNowAsync) or pick a new time, so a stale schedule never turns into a
+        // surprise send. A campaign that has run before (resumed after a pause or stop) just carries on.
+        if (campaign.StartedAt is null && CampaignScheduling.IsMissed(campaign.ScheduledStartAt, now))
+            throw new ConflictException(
+                $"The start time of '{campaign.Name}' has passed. Choose \"Start now\" to send it now, or change the start time.");
+
+        // ScheduledStartAt is a real instant (UTC), compared against the real clock. StartedAt is set only once, so a second
+        // start (job retry, double click) never moves it.
+        if (campaign.ScheduledStartAt is { } scheduled && scheduled > now)
         {
             campaign.Status = CampaignStatus.Scheduled;
         }
         else
         {
             campaign.Status = CampaignStatus.Running;
-            campaign.StartedAt ??= _dateTime.UtcNow;
+            campaign.StartedAt ??= now;
         }
 
         // A resumed-from-Stopped campaign is no longer stopped - a stale StoppedAt would read as
@@ -450,6 +458,29 @@ public class CampaignService : ICampaignService
         // their Completed status and "Campaign stopped" reason as the historical record of what
         // actually happened to them; resuming only re-opens the campaign to newly-attached or
         // still-Pending customers, and to anyone re-attached to it after this call.
+        campaign.StoppedAt = null;
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return await BuildDtoAsync(campaign, cancellationToken);
+    }
+
+    public async Task<CampaignDto> StartNowAsync(Guid campaignId, CancellationToken cancellationToken = default)
+    {
+        var campaign = await LoadCampaignAsync(campaignId, cancellationToken);
+
+        // Already going (a double click, or the job got there first): nothing to do, and no error.
+        if (campaign.Status == CampaignStatus.Running && !campaign.IsRetired)
+            return await BuildDtoAsync(campaign, cancellationToken);
+
+        RequireStatus(campaign, "start", CampaignStatus.Draft, CampaignStatus.Scheduled, CampaignStatus.Paused, CampaignStatus.Stopped);
+
+        await ValidateSendableAsync(campaign, cancellationToken);
+
+        // The person confirmed they want it now, whatever the schedule says. Starting twice changes nothing: StartedAt keeps
+        // its first value and a Running campaign is refused above.
+        campaign.Status = CampaignStatus.Running;
+        campaign.StartedAt ??= _dateTime.UtcNow;
         campaign.StoppedAt = null;
 
         await _context.SaveChangesAsync(cancellationToken);

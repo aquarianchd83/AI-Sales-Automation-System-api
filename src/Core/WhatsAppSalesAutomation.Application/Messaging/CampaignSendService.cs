@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using WhatsAppSalesAutomation.Application.Billing;
 using WhatsAppSalesAutomation.Application.Common;
 using WhatsAppSalesAutomation.Application.Common.Exceptions;
+using WhatsAppSalesAutomation.Application.Campaigns;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using WhatsAppSalesAutomation.Application.Common.Options;
 using WhatsAppSalesAutomation.Application.Compliance;
@@ -83,15 +84,14 @@ public class CampaignSendService : ICampaignSendService
     {
         var now = _dateTime.UtcNow;
 
-        // ScheduledStartAt is pinned to this tenant's own local time (see Campaign.ScheduledStartAt),
-        // so the "is it due yet" comparison uses ITenantTimeZoneProvider's tenant-aware "now" -
-        // TenantJobRunner already set the ambient tenant for this whole scope before
-        // CampaignSendService was resolved, same as GetMessagingOptionsAsync's own reasoning.
-        // StartedAt is a true system timestamp and stays UTC (now).
-        var tenantLocalNow = await _tenantTimeZone.GetLocalNowAsync(cancellationToken);
-
+        // ScheduledStartAt is a real instant (UTC), so "is it due yet" is a plain comparison with now. A campaign whose time
+        // passed more than the grace period ago is "missed": the job leaves it alone and the tenant decides (Start now or a
+        // new time) - see CampaignScheduling.MissedStartGrace. Only a campaign still in Scheduled is promoted, so a second
+        // run (retry, overlapping tick) finds nothing left to start and cannot start it twice.
+        var oldestStillOnTime = now - CampaignScheduling.MissedStartGrace;
         var dueToStartQuery = _context.Campaigns
-            .Where(c => c.Status == CampaignStatus.Scheduled && c.ScheduledStartAt != null && c.ScheduledStartAt <= tenantLocalNow);
+            .Where(c => c.Status == CampaignStatus.Scheduled && c.ScheduledStartAt != null
+                && c.ScheduledStartAt <= now && c.ScheduledStartAt >= oldestStillOnTime);
         if (campaignId is { } scopeToStart)
             dueToStartQuery = dueToStartQuery.Where(c => c.Id == scopeToStart);
 
@@ -106,7 +106,7 @@ public class CampaignSendService : ICampaignSendService
             foreach (var due in dueToStart)
             {
                 due.Status = CampaignStatus.Running;
-                due.StartedAt = now;
+                due.StartedAt ??= now;
             }
 
             await _context.SaveChangesAsync(cancellationToken);

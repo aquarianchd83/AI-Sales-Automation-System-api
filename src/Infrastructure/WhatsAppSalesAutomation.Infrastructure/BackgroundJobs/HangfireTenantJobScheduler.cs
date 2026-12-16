@@ -36,6 +36,24 @@ public class HangfireTenantJobScheduler : ITenantJobScheduler
         _logger = logger;
     }
 
+    public DateTime? GetNextOccurrenceUtc(string cronExpression, DateTime fromUtc)
+    {
+        if (string.IsNullOrWhiteSpace(cronExpression))
+            return null;
+
+        try
+        {
+            var fields = cronExpression.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var format = fields.Length >= 6 ? CronFormat.IncludeSeconds : CronFormat.Standard;
+            var from = DateTime.SpecifyKind(fromUtc, DateTimeKind.Utc);
+            return CronExpression.Parse(cronExpression.Trim(), format).GetNextOccurrence(from, TimeZoneInfo.Utc, inclusive: true);
+        }
+        catch (CronFormatException)
+        {
+            return null;
+        }
+    }
+
     public bool IsValidCron(string cronExpression)
     {
         if (string.IsNullOrWhiteSpace(cronExpression))

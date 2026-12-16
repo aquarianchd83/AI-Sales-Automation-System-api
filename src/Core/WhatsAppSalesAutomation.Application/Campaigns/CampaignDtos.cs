@@ -4,16 +4,16 @@ using WhatsAppSalesAutomation.Application.Common.Serialization;
 
 namespace WhatsAppSalesAutomation.Application.Campaigns;
 
-/// <summary><paramref name="ScheduledStartAt"/> is this tenant's own local time (Tenant.Timezone,
-/// defaulting to India Standard Time), not UTC - any offset/'Z' suffix in the request is ignored;
-/// send/read the literal digits as the tenant's own wall clock. See <c>Campaign.ScheduledStartAt</c>
-/// for why.</summary>
+/// <summary><paramref name="ScheduledStartAt"/> is a real instant, always written as UTC with a trailing "Z"
+/// (e.g. 2026-12-16T11:30:00Z); the screen shows it in the business's own timezone.
+/// <paramref name="Readiness"/> says whether the campaign can start and send right now, and if not, why and what to do
+/// (set by the campaigns controller for Draft, Scheduled and Running campaigns; null otherwise).</summary>
 public record CampaignDto(
     Guid Id,
     string Name,
     string? Description,
     string Status,
-    [property: JsonConverter(typeof(WallClockNullableDateTimeJsonConverter))] DateTime? ScheduledStartAt,
+    [property: JsonConverter(typeof(StrictUtcNullableDateTimeJsonConverter))] DateTime? ScheduledStartAt,
     Guid CreatedBy,
     DateTime? StartedAt,
     DateTime? StoppedAt,
@@ -21,7 +21,8 @@ public record CampaignDto(
     IReadOnlyList<CampaignStepDto> Steps,
     DateTime CreatedAt,
     DateTime? RetiredAt = null,
-    string? RetiredReason = null);
+    string? RetiredReason = null,
+    CampaignReadinessDto? Readiness = null);
 
 /// <summary>Why the campaign is being retired - required, at most <see cref="Max"/> characters.</summary>
 public record RetireCampaignRequest(string Reason)
@@ -40,20 +41,19 @@ public record CampaignStepDto(
     bool IsActive,
     IReadOnlyList<Guid> MediaAssetIds);
 
-/// <summary><paramref name="ScheduledStartAt"/> is interpreted as the tenant's own local time -
-/// see <c>Campaign.ScheduledStartAt</c>.</summary>
+/// <summary><paramref name="ScheduledStartAt"/> must carry its zone ("Z" or an offset such as +05:30); a value with no zone is
+/// rejected - see <c>Campaign.ScheduledStartAt</c>.</summary>
 public record CreateCampaignRequest(
-    string Name, string? Description, [property: JsonConverter(typeof(WallClockNullableDateTimeJsonConverter))] DateTime? ScheduledStartAt);
+    string Name, string? Description, [property: JsonConverter(typeof(StrictUtcNullableDateTimeJsonConverter))] DateTime? ScheduledStartAt);
 
 /// <summary>
-/// <paramref name="ScheduledStartAt"/> is the tenant's own local time - see
-/// <c>Campaign.ScheduledStartAt</c>. Passing <c>null</c> while the campaign is Scheduled drops it
+/// <paramref name="ScheduledStartAt"/> must carry its zone, same as on create. Passing <c>null</c> while the campaign is Scheduled drops it
 /// back to Draft (see
 /// <c>CampaignService.UpdateAsync</c>), since a Scheduled campaign with no date would otherwise never
 /// come up for promotion again.
 /// </summary>
 public record UpdateCampaignRequest(
-    string Name, string? Description, [property: JsonConverter(typeof(WallClockNullableDateTimeJsonConverter))] DateTime? ScheduledStartAt);
+    string Name, string? Description, [property: JsonConverter(typeof(StrictUtcNullableDateTimeJsonConverter))] DateTime? ScheduledStartAt);
 
 /// <summary><paramref name="StepType"/> is one of Initial, FollowUp1-4; a campaign may have at most one of each.
 /// <paramref name="MessageText"/> is optional and no longer drives the send: customers see the approved Meta

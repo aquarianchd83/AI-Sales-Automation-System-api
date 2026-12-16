@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using WhatsAppSalesAutomation.Application.Campaigns;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using WhatsAppSalesAutomation.Application.Messaging;
 using WhatsAppSalesAutomation.Application.Notifications;
@@ -38,13 +39,15 @@ public static class CampaignJobNotices
         var notifier = services.GetRequiredService<ITenantNotifier>();
         var sendService = services.GetRequiredService<ICampaignSendService>();
 
-        var localNow = includeDueScheduled
-            ? await services.GetRequiredService<ITenantTimeZoneProvider>().GetLocalNowAsync(cancellationToken)
-            : default;
+        // Scheduled start times are real instants (UTC). One that slipped past the grace period is "missed" and is left for the
+        // tenant to confirm, so only a campaign still inside the grace window is picked up here.
+        var nowUtc = services.GetRequiredService<IDateTimeProvider>().UtcNow;
+        var oldestStillOnTime = nowUtc - CampaignScheduling.MissedStartGrace;
 
         var campaigns = await context.Campaigns
             .Where(c => c.Status == CampaignStatus.Running
-                || (includeDueScheduled && c.Status == CampaignStatus.Scheduled && c.ScheduledStartAt != null && c.ScheduledStartAt <= localNow))
+                || (includeDueScheduled && c.Status == CampaignStatus.Scheduled && c.ScheduledStartAt != null
+                    && c.ScheduledStartAt <= nowUtc && c.ScheduledStartAt >= oldestStillOnTime))
             .OrderBy(c => c.Name)
             .Select(c => new { c.Id, c.Name })
             .ToListAsync(cancellationToken);

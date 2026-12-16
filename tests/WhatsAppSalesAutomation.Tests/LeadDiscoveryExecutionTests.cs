@@ -1005,7 +1005,8 @@ public sealed class LeadDiscoveryExecutionTests : IDisposable
         await Service().RunForTenantAsync(_tenant);
 
         var generated = await _db.Campaigns.SingleAsync(c => c.Id != _referredCampaignId);
-        Assert.Equal(new DateTime(2026, 9, 11, 9, 30, 0), generated.ScheduledStartAt);
+        // 9:30 AM on the tenant's own (India) clock is 04:00 UTC.
+        Assert.Equal(new DateTime(2026, 9, 11, 4, 0, 0, DateTimeKind.Utc), generated.ScheduledStartAt);
     }
 
     [Fact]

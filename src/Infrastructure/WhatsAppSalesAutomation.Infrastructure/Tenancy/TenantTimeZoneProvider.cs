@@ -21,7 +21,10 @@ public class TenantTimeZoneProvider : ITenantTimeZoneProvider
         _dateTime = dateTime;
     }
 
-    public async Task<DateTime> GetLocalNowAsync(CancellationToken cancellationToken = default)
+    public async Task<DateTime> GetLocalNowAsync(CancellationToken cancellationToken = default) =>
+        TimeZoneInfo.ConvertTimeFromUtc(_dateTime.UtcNow, await GetTimeZoneAsync(cancellationToken));
+
+    public async Task<TimeZoneInfo> GetTimeZoneAsync(CancellationToken cancellationToken = default)
     {
         var timeZoneId = TimeZoneCatalog.DefaultId;
 
@@ -42,7 +45,6 @@ public class TenantTimeZoneProvider : ITenantTimeZoneProvider
 
         // Resolution (and its fall back to the platform default for an unusable id) lives on the catalog, so
         // this and TenantMonth can't drift apart on what a stored timezone means.
-        var timeZone = TimeZoneCatalog.Resolve(timeZoneId);
-        return TimeZoneInfo.ConvertTimeFromUtc(_dateTime.UtcNow, timeZone);
+        return TimeZoneCatalog.Resolve(timeZoneId);
     }
 }

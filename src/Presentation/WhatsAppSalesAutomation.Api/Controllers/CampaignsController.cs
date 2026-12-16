@@ -19,9 +19,12 @@ public class CampaignsController : ControllerBase
     private readonly ICampaignService _campaignService;
     private readonly ICampaignSendService _sendService;
     private readonly ICurrentUserService _currentUser;
+    private readonly ICampaignReadinessService _readiness;
 
-    public CampaignsController(ICampaignService campaignService, ICampaignSendService sendService, ICurrentUserService currentUser)
+    public CampaignsController(
+        ICampaignService campaignService, ICampaignSendService sendService, ICurrentUserService currentUser, ICampaignReadinessService readiness)
     {
+        _readiness = readiness;
         _campaignService = campaignService;
         _sendService = sendService;
         _currentUser = currentUser;
@@ -29,23 +32,46 @@ public class CampaignsController : ControllerBase
 
     [HttpGet]
     public async Task<ActionResult<PagedResult<CampaignDto>>> GetPaged([FromQuery] PagedRequest request, CancellationToken cancellationToken)
-        => Ok(await _campaignService.GetPagedAsync(request, cancellationToken));
+    {
+        var page = await _campaignService.GetPagedAsync(request, cancellationToken);
+        var readiness = await _readiness.EvaluateAsync(page.Items.Select(c => c.Id).ToList(), cancellationToken);
+        return Ok(new PagedResult<CampaignDto>(
+            page.Items.Select(c => readiness.TryGetValue(c.Id, out var r) ? c with { Readiness = r } : c).ToList(),
+            page.TotalCount, page.Page, page.PageSize));
+    }
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<CampaignDto>> GetById(Guid id, CancellationToken cancellationToken)
-        => Ok(await _campaignService.GetByIdAsync(id, cancellationToken));
+        => Ok(await WithReadinessAsync(await _campaignService.GetByIdAsync(id, cancellationToken), cancellationToken));
+
+    /// <summary>Whether the campaign can start and send right now, and if not, why and what to do about it.</summary>
+    [HttpGet("{id:guid}/readiness")]
+    public async Task<ActionResult<CampaignReadinessDto>> GetReadiness(Guid id, CancellationToken cancellationToken)
+    {
+        await _campaignService.GetByIdAsync(id, cancellationToken); // 404 for a missing or another tenant's campaign
+        var readiness = await _readiness.EvaluateAsync(new[] { id }, cancellationToken);
+        return readiness.TryGetValue(id, out var result)
+            ? Ok(result)
+            : Ok(new CampaignReadinessDto(true, false, null, Array.Empty<CampaignReadinessIssue>(), Array.Empty<CampaignReadinessCheck>()));
+    }
+
+    private async Task<CampaignDto> WithReadinessAsync(CampaignDto dto, CancellationToken cancellationToken)
+    {
+        var readiness = await _readiness.EvaluateAsync(new[] { dto.Id }, cancellationToken);
+        return readiness.TryGetValue(dto.Id, out var r) ? dto with { Readiness = r } : dto;
+    }
 
     [HttpPost]
     public async Task<ActionResult<CampaignDto>> Create([FromBody] CreateCampaignRequest request, CancellationToken cancellationToken)
     {
         var createdBy = _currentUser.UserId ?? throw new InvalidOperationException("Authenticated request has no user id claim.");
         var result = await _campaignService.CreateAsync(request, createdBy, cancellationToken);
-        return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
+        return CreatedAtAction(nameof(GetById), new { id = result.Id }, await WithReadinessAsync(result, cancellationToken));
     }
 
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<CampaignDto>> Update(Guid id, [FromBody] UpdateCampaignRequest request, CancellationToken cancellationToken)
-        => Ok(await _campaignService.UpdateAsync(id, request, cancellationToken));
+        => Ok(await WithReadinessAsync(await _campaignService.UpdateAsync(id, request, cancellationToken), cancellationToken));
 
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
@@ -83,7 +109,12 @@ public class CampaignsController : ControllerBase
 
     [HttpPost("{id:guid}/start")]
     public async Task<ActionResult<CampaignDto>> Start(Guid id, CancellationToken cancellationToken)
-        => Ok(await _campaignService.StartAsync(id, cancellationToken));
+        => Ok(await WithReadinessAsync(await _campaignService.StartAsync(id, cancellationToken), cancellationToken));
+
+    /// <summary>Starts the campaign right now whatever its start time says - the confirmation for a missed start time.</summary>
+    [HttpPost("{id:guid}/start-now")]
+    public async Task<ActionResult<CampaignDto>> StartNow(Guid id, CancellationToken cancellationToken)
+        => Ok(await WithReadinessAsync(await _campaignService.StartNowAsync(id, cancellationToken), cancellationToken));
 
     [HttpPost("{id:guid}/pause")]
     public async Task<ActionResult<CampaignDto>> Pause(Guid id, CancellationToken cancellationToken)
@@ -91,7 +122,7 @@ public class CampaignsController : ControllerBase
 
     [HttpPost("{id:guid}/resume")]
     public async Task<ActionResult<CampaignDto>> Resume(Guid id, CancellationToken cancellationToken)
-        => Ok(await _campaignService.ResumeAsync(id, cancellationToken));
+        => Ok(await WithReadinessAsync(await _campaignService.ResumeAsync(id, cancellationToken), cancellationToken));
 
     [HttpPost("{id:guid}/stop")]
     public async Task<ActionResult<CampaignDto>> Stop(Guid id, CancellationToken cancellationToken)
