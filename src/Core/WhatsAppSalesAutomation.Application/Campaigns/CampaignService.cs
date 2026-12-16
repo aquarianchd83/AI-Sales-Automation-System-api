@@ -1,3 +1,4 @@
+using WhatsAppSalesAutomation.Application.MessageTemplates;
 using System.Text.Json;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,7 @@ public class CampaignService : ICampaignService
     private readonly IDateTimeProvider _dateTime;
     private readonly ITenantContext _tenantContext;
     private readonly ITemplateSendPolicy? _templatePolicy;
+    private readonly ITenantWhatsAppConfigProvider? _whatsAppConfig;
     private readonly IPlanLimitsService _planLimits;
     private readonly ITenantConfigOverrideProvider _tenantConfig;
     private readonly ITenantTimeZoneProvider _tenantTimeZone;
@@ -43,9 +45,11 @@ public class CampaignService : ICampaignService
         IValidator<SetCampaignAudienceRequest> audienceValidator,
         ITenantJobProvisioner jobProvisioner,
         ILogger<CampaignService> logger,
-        ITemplateSendPolicy? templatePolicy = null)
+        ITemplateSendPolicy? templatePolicy = null,
+        ITenantWhatsAppConfigProvider? whatsAppConfig = null)
     {
         _templatePolicy = templatePolicy;
+        _whatsAppConfig = whatsAppConfig;
         _jobProvisioner = jobProvisioner;
         _logger = logger;
         _context = context;
@@ -278,12 +282,16 @@ public class CampaignService : ICampaignService
         string? templateBody = null;
         if (request.MessageTemplateId.HasValue)
         {
-            templateBody = await _context.MessageTemplates
+            var chosen = await _context.MessageTemplates
                 .Where(t => t.Id == request.MessageTemplateId)
-                .Select(t => t.BodyText)
+                .Select(t => new { t.BodyText, t.WhatsAppBusinessAccountId })
                 .FirstOrDefaultAsync(cancellationToken);
-            if (templateBody is null)
+            if (chosen is null)
                 throw Invalid("messageTemplateId", "Template does not exist.");
+            var currentAccount = await TemplateAccountScope.GetCurrentAccountIdAsync(_whatsAppConfig, cancellationToken);
+            if (currentAccount is not null && chosen.WhatsAppBusinessAccountId is not null && chosen.WhatsAppBusinessAccountId != currentAccount)
+                throw Invalid("messageTemplateId", TemplateAccountScope.OtherAccountMessage);
+            templateBody = chosen.BodyText;
         }
 
         var step = campaign.Steps.FirstOrDefault(s => s.StepNumber == stepNumber);
@@ -878,7 +886,7 @@ public class CampaignService : ICampaignService
     {
         var initial = campaign.Steps.FirstOrDefault(s => s.StepNumber == 0 && s.IsActive);
         if (initial is null)
-            throw new ConflictException($"Campaign '{campaign.Name}' has no active Initial step.");
+            throw new ConflictException($"The campaign \"{campaign.Name}\" has no first message yet. Add a message to the first step, then start it again.");
 
         var activeSteps = campaign.Steps.Where(s => s.IsActive).ToList();
         var templateIds = activeSteps.Select(s => s.MessageTemplateId).Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToList();
@@ -887,13 +895,17 @@ public class CampaignService : ICampaignService
             .Where(t => templateIds.Contains(t.Id))
             .ToDictionaryAsync(t => t.Id, cancellationToken);
 
+        var currentAccount = await TemplateAccountScope.GetCurrentAccountIdAsync(_whatsAppConfig, cancellationToken);
         foreach (var step in activeSteps)
         {
             if (step.MessageTemplateId is null || !templates.TryGetValue(step.MessageTemplateId.Value, out var template))
-                throw new ConflictException($"Step '{step.StepType}' has no template assigned.");
+                throw new ConflictException($"The {TemplateAccountScope.StepLabel(step.StepType)} has no message chosen yet. Choose a message for it, then start the campaign again.");
+
+            if (!TemplateAccountScope.BelongsToAccount(template, currentAccount))
+                throw new ConflictException($"The {TemplateAccountScope.StepLabel(step.StepType)} \"{template.Name}\" belongs to a different WhatsApp account than the one connected now. Choose a message from the connected account.");
 
             if (!_templatePolicy.CanSend(template))
-                throw new ConflictException($"Step '{step.StepType}' references template '{template.Name}', which is not an active, Approved template.");
+                throw new ConflictException($"The {TemplateAccountScope.StepLabel(step.StepType)} \"{template.Name}\" {TemplateAccountScope.WhyNotSendable(template)}, so the campaign cannot start. Choose another message, or wait until WhatsApp approves it.");
         }
     }
 

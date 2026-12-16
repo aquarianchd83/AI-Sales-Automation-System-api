@@ -1,3 +1,4 @@
+using WhatsAppSalesAutomation.Application.MessageTemplates;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using WhatsAppSalesAutomation.Application.Common;
@@ -246,7 +247,7 @@ public class ConversationService : IConversationService
                 ?? throw new NotFoundException(nameof(MessageTemplate), request.MessageTemplateId!.Value);
 
             if (!_templatePolicy.CanSend(template))
-                throw new ConflictException($"Template '{template.Name}' is not an active, Approved template.");
+                throw new ConflictException($"The message \"{template.Name}\" {TemplateAccountScope.WhyNotSendable(template)}, so it cannot be sent. Choose another message.");
 
             // The same gate every other template sender uses. An agent could previously send a template to a
             // customer who had never opted in; now no consent record, no template.

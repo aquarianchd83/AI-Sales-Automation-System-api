@@ -1,3 +1,4 @@
+using WhatsAppSalesAutomation.Application.MessageTemplates;
 using Microsoft.EntityFrameworkCore;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using WhatsAppSalesAutomation.Application.Platform;
@@ -17,6 +18,7 @@ public class CampaignReadinessService : ICampaignReadinessService
     private readonly IQuotaGate _quota;
     private readonly ITenantJobScheduler _scheduler;
     private readonly ITemplateSendPolicy? _templatePolicy;
+    private readonly ITenantWhatsAppConfigProvider? _whatsAppConfig;
 
     public CampaignReadinessService(
         IApplicationDbContext context,
@@ -24,8 +26,10 @@ public class CampaignReadinessService : ICampaignReadinessService
         IDateTimeProvider dateTime,
         IQuotaGate quota,
         ITenantJobScheduler scheduler,
-        ITemplateSendPolicy? templatePolicy = null)
+        ITemplateSendPolicy? templatePolicy = null,
+        ITenantWhatsAppConfigProvider? whatsAppConfig = null)
     {
+        _whatsAppConfig = whatsAppConfig;
         _context = context;
         _tenantContext = tenantContext;
         _dateTime = dateTime;
@@ -57,6 +61,7 @@ public class CampaignReadinessService : ICampaignReadinessService
             ? new Dictionary<Guid, MessageTemplate>()
             : await _context.MessageTemplates.AsNoTracking().Where(t => templateIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, cancellationToken);
 
+        var currentAccount = await TemplateAccountScope.GetCurrentAccountIdAsync(_whatsAppConfig, cancellationToken);
         var ids = campaigns.Select(c => c.Id).ToList();
         var audience = await (
                 from cc in _context.CampaignCustomers.AsNoTracking()
@@ -80,7 +85,7 @@ public class CampaignReadinessService : ICampaignReadinessService
             var issues = new List<CampaignReadinessIssue>();
             var checks = new List<CampaignReadinessCheck>();
 
-            CheckMessage(campaign, templates, issues, checks);
+            CheckMessage(campaign, templates, currentAccount, issues, checks);
 
             // A live campaign has already worked through its audience; only one that has yet to start needs somebody to message.
             if (campaign.Status != CampaignStatus.Running)
@@ -104,7 +109,7 @@ public class CampaignReadinessService : ICampaignReadinessService
     }
 
     private void CheckMessage(
-        Campaign campaign, IReadOnlyDictionary<Guid, MessageTemplate> templates,
+        Campaign campaign, IReadOnlyDictionary<Guid, MessageTemplate> templates, string? currentAccount,
         List<CampaignReadinessIssue> issues, List<CampaignReadinessCheck> checks)
     {
         var open = new CampaignReadinessAction("OpenMessage", "Open message");
@@ -127,6 +132,20 @@ public class CampaignReadinessService : ICampaignReadinessService
                 firstProblem = candidate;
                 break;
             }
+        }
+
+        var otherAccount = campaign.Steps
+            .Where(s => s.IsActive && s.MessageTemplateId.HasValue)
+            .OrderBy(s => s.StepNumber)
+            .Select(s => templates.GetValueOrDefault(s.MessageTemplateId!.Value))
+            .FirstOrDefault(t => t is not null && !TemplateAccountScope.BelongsToAccount(t, currentAccount));
+        if (otherAccount is not null)
+        {
+            issues.Add(new CampaignReadinessIssue("TemplateOtherAccount",
+                $"The message \"{otherAccount.Name}\" belongs to a different WhatsApp account than the one connected now.",
+                "Choose a message from the connected WhatsApp account.", open));
+            checks.Add(new CampaignReadinessCheck("Message", "Message approved", false, $"\"{otherAccount.Name}\" is from another WhatsApp account"));
+            return;
         }
 
         if (firstProblem is null)
