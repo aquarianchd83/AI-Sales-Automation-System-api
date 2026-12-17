@@ -80,6 +80,12 @@ public class CampaignsController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>Creates a new Draft campaign from this one - same steps and audience, no start time or results.</summary>
+    [HttpPost("{id:guid}/clone")]
+    public async Task<ActionResult<CampaignDto>> Clone(Guid id, [FromBody] CloneCampaignRequest? request, CancellationToken cancellationToken)
+        => Ok(await WithReadinessAsync(
+            await _campaignService.CloneAsync(id, request ?? new CloneCampaignRequest(null), _currentUser.UserId ?? throw new InvalidOperationException("Authenticated request has no user id claim."), cancellationToken), cancellationToken));
+
     [HttpPost("{id:guid}/retire")]
     public async Task<ActionResult<CampaignDto>> Retire(Guid id, [FromBody] RetireCampaignRequest request, CancellationToken cancellationToken)
         => Ok(await _campaignService.RetireAsync(id, request, cancellationToken));
