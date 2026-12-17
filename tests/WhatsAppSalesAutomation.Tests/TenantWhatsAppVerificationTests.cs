@@ -95,6 +95,28 @@ public sealed class TenantWhatsAppVerificationTests : IDisposable
     }
 
     [Fact]
+    public async Task A_connection_Meta_cannot_subscribe_stays_verified_but_carries_a_plain_warning_until_it_works()
+    {
+        await SaveAsync();
+        _meta.Respond(HttpStatusCode.OK, """{"display_phone_number":"+91 98765 43210","verified_name":"Confianza IT","id":"1098765"}""");
+        _meta.PostStatus = HttpStatusCode.BadRequest;
+
+        var result = await _verifier.VerifyAsync(_tenant);
+
+        Assert.True(result.IsVerified);
+        Assert.Contains("delivery updates", result.WebhookWarning);
+
+        // Fixed on Meta's side: the next verify clears the warning.
+        _meta.PostStatus = null;
+        Assert.Null((await _verifier.VerifyAsync(_tenant)).WebhookWarning);
+
+        // A later save describes new credentials, so any old warning goes too.
+        _meta.PostStatus = HttpStatusCode.BadRequest;
+        await _verifier.VerifyAsync(_tenant);
+        Assert.Null((await SaveAsync()).WebhookWarning);
+    }
+
+    [Fact]
     public async Task A_rejected_token_is_not_verified_and_Metas_reason_is_kept()
     {
         await SaveAsync();
@@ -141,11 +163,15 @@ public sealed class TenantWhatsAppVerificationTests : IDisposable
 
         public List<(string Uri, string? Authorization)> Requests { get; } = new();
 
+        public HttpStatusCode? PostStatus { get; set; }
+
         public void Respond(HttpStatusCode status, string body) => _next = (status, body);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add((request.RequestUri!.ToString(), request.Headers.Authorization?.ToString()));
+            if (request.Method == HttpMethod.Post && PostStatus is { } post)
+                return Task.FromResult(new HttpResponseMessage(post) { Content = new StringContent("""{"error":{"message":"No permission","code":200}}""", Encoding.UTF8, "application/json") });
             return Task.FromResult(new HttpResponseMessage(_next.Status) { Content = new StringContent(_next.Body, Encoding.UTF8, "application/json") });
         }
     }

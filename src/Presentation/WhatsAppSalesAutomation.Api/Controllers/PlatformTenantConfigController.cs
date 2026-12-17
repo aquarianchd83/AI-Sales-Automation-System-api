@@ -49,9 +49,14 @@ public class PlatformTenantConfigController : ControllerBase
 
     [HttpPut("whatsapp-config")]
     public async Task<ActionResult<TenantWhatsAppConfigDto>> SaveWhatsAppConfig(
-        Guid tenantId, [FromBody] UpdateTenantWhatsAppConfigRequest request, CancellationToken cancellationToken)
+        Guid tenantId, [FromBody] UpdateTenantWhatsAppConfigRequest request, [FromServices] ITenantWhatsAppConnectionVerifier verifier, CancellationToken cancellationToken)
     {
         var result = await _whatsAppConfigProvider.SaveConfigForTenantAsync(tenantId, request, ActorUserId, cancellationToken);
+
+        // Same as the tenant's own save: check the new details with Meta right away. A verified connection is also subscribed to this app, so
+        // Meta sends delivery receipts and replies without anyone having to remember a separate step.
+        if (result.HasAccessToken && !string.IsNullOrWhiteSpace(result.PhoneNumberId))
+            result = await verifier.VerifyAsync(tenantId, cancellationToken);
 
         await _auditService.LogAsync(
             ActorUserId, ActorEmail, PlatformAuditActions.TenantWhatsAppConfigSaved, tenantId,

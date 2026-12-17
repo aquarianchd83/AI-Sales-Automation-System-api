@@ -196,6 +196,7 @@ public class TenantWhatsAppConfigProvider : ITenantWhatsAppConfigProvider
         // Whatever was verified before described the credentials as they were; they have to be verified again.
         row.VerifiedAtUtc = null;
         row.VerificationError = null;
+        row.WebhookWarning = null;
         row.VerifiedDisplayPhoneNumber = null;
         row.VerifiedName = null;
         row.UpdatedAtUtc = _dateTime.UtcNow;
@@ -281,7 +282,8 @@ public class TenantWhatsAppConfigProvider : ITenantWhatsAppConfigProvider
         row.VerificationError,
         row.VerifiedDisplayPhoneNumber,
         row.VerifiedName,
-        row.ConnectionMode);
+        row.ConnectionMode,
+        row.WebhookWarning);
 
     private static string TryUnprotect(IDataProtector protector, string? ciphertext)
     {

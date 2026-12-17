@@ -31,9 +31,15 @@ public class PlatformWhatsAppSettingsController : ControllerBase
 
     /// <summary>Takes effect on the next request, no restart. A null access token keeps the stored one; an empty string clears it.</summary>
     [HttpPut]
-    public async Task<ActionResult<PlatformWhatsAppSettingsDto>> Update([FromBody] UpdatePlatformWhatsAppSettingsRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<PlatformWhatsAppSettingsDto>> Update(
+        [FromBody] UpdatePlatformWhatsAppSettingsRequest request, [FromServices] IPlatformWhatsAppVerifier verifier, CancellationToken cancellationToken)
     {
         var result = await _settings.UpdateAsync(request, _currentUser.UserId, cancellationToken);
+
+        // A saved, working number is also subscribed to this app (the verifier does it), so Meta sends delivery receipts and replies
+        // without anyone having to press Verify first. The answer is not needed here: Verify still reports it.
+        if (result.IsConfigured && result.HasAccessToken)
+            await verifier.VerifyAsync(cancellationToken);
 
         // Names what changed, never the token.
         await _auditService.LogAsync(

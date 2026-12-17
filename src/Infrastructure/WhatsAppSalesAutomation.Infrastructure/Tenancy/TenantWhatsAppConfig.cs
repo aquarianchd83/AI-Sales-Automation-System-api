@@ -88,6 +88,10 @@ public class TenantWhatsAppConfig : ITenantOwned
     /// <summary>Why the last verification failed, in Meta's words. Null after a success or a save.</summary>
     public string? VerificationError { get; set; }
 
+    /// <summary>Set when the connection works but Meta could not be told to send delivery updates and replies to this app (the account could not
+    /// be subscribed), so message statuses would stay on "Sent". Null when subscribed, not yet checked, or after a save.</summary>
+    public string? WebhookWarning { get; set; }
+
     /// <summary>The number as Meta reports it, e.g. "+91 98765 43210" - proof the right number is connected.</summary>
     public string? VerifiedDisplayPhoneNumber { get; set; }
 
