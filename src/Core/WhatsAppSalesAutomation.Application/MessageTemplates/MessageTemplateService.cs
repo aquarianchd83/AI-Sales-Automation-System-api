@@ -73,7 +73,12 @@ public class MessageTemplateService : IMessageTemplateService
         }
 
         var items = await query
-            .OrderByDescending(t => t.CreatedAt)
+            .ApplySort(request, q => q.OrderByDescending(t => t.CreatedAt), t => t.Id,
+                ("name", t => t.Name),
+                ("whatsAppTemplateName", t => t.WhatsAppTemplateName),
+                ("category", t => t.Category),
+                ("status", t => t.WhatsAppTemplateStatus),
+                ("isActive", t => t.IsActive))
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
             .ToListAsync(cancellationToken);

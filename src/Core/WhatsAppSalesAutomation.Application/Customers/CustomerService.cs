@@ -53,7 +53,12 @@ public class CustomerService : ICustomerService
 
         var items = await query
             .Include(c => c.Tags)
-            .OrderByDescending(c => c.CreatedAt)
+            .ApplySort(request, q => q.OrderByDescending(c => c.CreatedAt), c => c.Id,
+                ("name", c => (c.FirstName ?? "") + " " + (c.LastName ?? "")),
+                ("phoneNumberE164", c => c.PhoneNumberE164),
+                ("email", c => c.Email),
+                ("optInStatus", c => c.OptInStatus),
+                ("createdAt", c => c.CreatedAt))
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
             .ToListAsync(cancellationToken);

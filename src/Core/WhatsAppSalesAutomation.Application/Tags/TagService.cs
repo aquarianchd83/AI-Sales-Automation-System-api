@@ -36,7 +36,10 @@ public class TagService : ITagService
         // Projecting the count in SQL rather than loading Customers - a popular tag could otherwise
         // drag thousands of rows into memory just to call .Count on them.
         var items = await query
-            .OrderBy(t => t.Name)
+            .ApplySort(request, q => q.OrderBy(t => t.Name), t => t.Id,
+                ("name", t => t.Name),
+                ("customerCount", t => t.Customers.Count),
+                ("createdAt", t => t.CreatedAt))
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
             .Select(t => new TagDto(t.Id, t.Name, t.Customers.Count, t.CreatedAt))

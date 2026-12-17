@@ -42,8 +42,10 @@ public class PackageService : IPackageService
         }
 
         var rows = await query
-            .OrderByDescending(p => p.IsActive)
-            .ThenBy(p => p.Name)
+            .ApplySort(request, q => q.OrderByDescending(p => p.IsActive).ThenBy(p => p.Name), p => p.Id,
+                ("name", p => p.Name),
+                ("price", p => p.Price),
+                ("status", p => p.IsActive))
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
             .ToListAsync(cancellationToken);

@@ -68,7 +68,12 @@ public class PlatformWalletService : IPlatformWalletService
     public async Task<PagedResult<WalletTopUpDto>> GetTopUpsAsync(PagedRequest query, CancellationToken cancellationToken = default)
     {
         var rows = _context.PlatformWalletTopUps.AsNoTracking();
-        var page = await rows.OrderByDescending(t => t.TopUpDate).ThenByDescending(t => t.CreatedAt)
+        var page = await rows
+            .ApplySort(query, q => q.OrderByDescending(t => t.TopUpDate).ThenByDescending(t => t.CreatedAt), t => t.Id,
+                ("topUpDate", t => t.TopUpDate),
+                ("provider", t => t.Provider),
+                ("amountInr", t => t.AmountInr),
+                ("createdAt", t => t.CreatedAt))
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .ToListAsync(cancellationToken);
         var total = await rows.CountForPageAsync(query.Page, query.PageSize, page.Count, cancellationToken);

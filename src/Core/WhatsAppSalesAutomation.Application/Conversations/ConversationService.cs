@@ -75,7 +75,13 @@ public class ConversationService : IConversationService
         var rows = await query
             // "ActivityAt" is the persisted COALESCE(LastMessageAt, CreatedAt) column (see ConversationConfiguration), so the
             // newest-activity-first order comes straight off the (TenantId[, Status], ActivityAt) index instead of a sort.
-            .OrderByDescending(x => EF.Property<DateTime>(x.Conversation, "ActivityAt"))
+            .ApplySort(request, q => q.OrderByDescending(x => EF.Property<DateTime>(x.Conversation, "ActivityAt")), x => x.Conversation.Id,
+                ("customer", x => (x.Customer.FirstName ?? "") + " " + (x.Customer.LastName ?? "")),
+                ("status", x => x.Conversation.Status),
+                ("mode", x => x.Conversation.Mode),
+                ("leadScore", x => x.Conversation.LastLeadScore),
+                ("lastMessageAt", x => x.Conversation.LastMessageAt),
+                ("lastInboundMessageAt", x => x.Conversation.LastInboundMessageAt))
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
             .ToListAsync(cancellationToken);
