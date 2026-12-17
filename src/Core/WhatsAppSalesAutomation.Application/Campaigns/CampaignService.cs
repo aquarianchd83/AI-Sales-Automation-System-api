@@ -173,6 +173,80 @@ public class CampaignService : ICampaignService
         }
     }
 
+    public async Task<CampaignDto> CloneAsync(Guid id, CloneCampaignRequest request, Guid createdBy, CancellationToken cancellationToken = default)
+    {
+        var source = await LoadCampaignAsync(id, cancellationToken);
+
+        const string suffix = " (copy)";
+        var name = request.Name?.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            var baseName = source.Name.Length + suffix.Length > 200 ? source.Name[..(200 - suffix.Length)] : source.Name;
+            name = baseName + suffix;
+        }
+        else if (name.Length > 200)
+        {
+            throw Invalid("name", "Name must be 200 characters or fewer.");
+        }
+
+        // A copy is a new campaign, so it counts against the plan's campaign limit.
+        if (_tenantContext.TenantId is { } tenantId)
+            await _planLimits.EnsureCanCreateCampaignAsync(tenantId, cancellationToken);
+
+        var copy = new Campaign
+        {
+            Name = name,
+            Description = source.Description,
+            CreatedBy = createdBy,
+            Status = CampaignStatus.Draft,
+            TargetAudienceFilterJson = source.TargetAudienceFilterJson
+        };
+        _context.Campaigns.Add(copy);
+
+        foreach (var step in source.Steps.OrderBy(s => s.StepNumber))
+        {
+            var stepCopy = new CampaignStep
+            {
+                CampaignId = copy.Id,
+                StepType = step.StepType,
+                StepNumber = step.StepNumber,
+                DelayDaysAfterPrevious = step.DelayDaysAfterPrevious,
+                MessageText = step.MessageText,
+                MessageTemplateId = step.MessageTemplateId,
+                IsActive = step.IsActive
+            };
+            _context.CampaignSteps.Add(stepCopy);
+
+            foreach (var media in step.StepMedia.OrderBy(m => m.DisplayOrder))
+                _context.CampaignStepMedia.Add(new CampaignStepMedia
+                {
+                    CampaignStepId = stepCopy.Id,
+                    MediaAssetId = media.MediaAssetId,
+                    DisplayOrder = media.DisplayOrder
+                });
+        }
+
+        // Same audience, but only customers who are still opted in (consent may have changed since) and not deleted.
+        var customerIds = await _context.CampaignCustomers
+            .Where(cc => cc.CampaignId == id)
+            .Join(_context.Customers.Where(c => c.OptInStatus == OptInStatus.OptedIn), cc => cc.CustomerId, c => c.Id, (cc, c) => c.Id)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        foreach (var customerId in customerIds)
+            _context.CampaignCustomers.Add(new CampaignCustomer
+            {
+                CampaignId = copy.Id,
+                CustomerId = customerId,
+                Status = CampaignCustomerStatus.Pending
+            });
+
+        await _context.SaveChangesAsync(cancellationToken);
+        await SyncCampaignJobsAsync(cancellationToken);
+
+        return await BuildDtoAsync(await LoadCampaignAsync(copy.Id, cancellationToken), cancellationToken);
+    }
+
     public async Task<CampaignDto> UpdateAsync(Guid id, UpdateCampaignRequest request, CancellationToken cancellationToken = default)
     {
         await _updateValidator.ValidateAndThrowAsync(request, cancellationToken);

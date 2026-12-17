@@ -49,6 +49,9 @@ public record CampaignStepDto(
 
 /// <summary><paramref name="ScheduledStartAt"/> must carry its zone ("Z" or an offset such as +05:30); a value with no zone is
 /// rejected - see <c>Campaign.ScheduledStartAt</c>.</summary>
+/// <summary>The name for the copy; blank means "{original name} (copy)".</summary>
+public record CloneCampaignRequest(string? Name);
+
 public record CreateCampaignRequest(
     string Name, string? Description, [property: JsonConverter(typeof(StrictUtcNullableDateTimeJsonConverter))] DateTime? ScheduledStartAt);
 

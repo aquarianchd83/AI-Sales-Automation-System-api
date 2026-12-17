@@ -32,6 +32,13 @@ public interface ICampaignService
     /// </summary>
     Task<CampaignDto> RetireAsync(Guid id, RetireCampaignRequest request, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Any campaign (retired too). Creates a new Draft with the same description, every step (templates, delays, media, active flag)
+    /// and the same audience - customers who are still opted in and not deleted, attached as Pending. The start time, sent messages,
+    /// replies and results are not copied. Counts against the plan's campaign limit like a new campaign.
+    /// </summary>
+    Task<CampaignDto> CloneAsync(Guid id, CloneCampaignRequest request, Guid createdBy, CancellationToken cancellationToken = default);
+
     /// <summary>Adds or replaces the step at this StepType's position. Draft or Paused campaigns only.</summary>
     Task<CampaignDto> UpsertStepAsync(Guid campaignId, UpsertCampaignStepRequest request, CancellationToken cancellationToken = default);
 
