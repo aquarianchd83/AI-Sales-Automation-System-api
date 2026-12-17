@@ -29,10 +29,13 @@ public class TenantWhatsAppConnectionVerifier : ITenantWhatsAppConnectionVerifie
     private readonly ApplicationDbContext _context;
     private readonly IDataProtectionProvider _dataProtectionProvider;
     private readonly IDateTimeProvider _dateTime;
+    private readonly IAppSettingsStore? _store;
 
     public TenantWhatsAppConnectionVerifier(
-        HttpClient httpClient, ApplicationDbContext context, IDataProtectionProvider dataProtectionProvider, IDateTimeProvider dateTime)
+        HttpClient httpClient, ApplicationDbContext context, IDataProtectionProvider dataProtectionProvider, IDateTimeProvider dateTime,
+        IAppSettingsStore? store = null)
     {
+        _store = store;
         _httpClient = httpClient;
         _context = context;
         _dataProtectionProvider = dataProtectionProvider;
@@ -73,13 +76,12 @@ public class TenantWhatsAppConnectionVerifier : ITenantWhatsAppConnectionVerifie
         {
             var token = AppSettingsSecretProtection.CreateProtector(_dataProtectionProvider).Unprotect(row.AccessToken);
             var baseUrl = row.ApiBaseUrl.EndsWith('/') ? row.ApiBaseUrl : $"{row.ApiBaseUrl}/";
-            var uri = new Uri(new Uri($"{baseUrl}{row.ApiVersion}/"), $"{Uri.EscapeDataString(row.WhatsAppBusinessAccountId)}/subscribed_apps");
-            using var request = new HttpRequestMessage(HttpMethod.Post, uri) { Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json") };
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            string? appId = null;
+            if (_store is not null)
+                appId = (await _store.GetAllAsync(cancellationToken)).GetValueOrDefault("WhatsApp:AppId")?.Trim();
+            await WhatsAppWebhookSubscription.EnsureAsync(_httpClient, new Uri($"{baseUrl}{row.ApiVersion}/"), row.WhatsAppBusinessAccountId, token, appId, cancellationToken);
         }
-        catch (Exception ex) when (ex is HttpRequestException || ex is System.Security.Cryptography.CryptographicException
-                                   || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        catch (System.Security.Cryptography.CryptographicException)
         {
             // Best effort: delivery receipts simply will not arrive until the account is subscribed in Meta.
         }

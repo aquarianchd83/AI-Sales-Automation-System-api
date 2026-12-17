@@ -79,8 +79,9 @@ public class PlatformWhatsAppVerifier : IPlatformWhatsAppVerifier
         var subscribed = false;
         if (account.Error is null)
         {
-            var sub = await PostAsync(root, $"{Uri.EscapeDataString(waba)}/subscribed_apps", token, cancellationToken);
-            subscribed = sub.Error is null;
+            var outcome = await WhatsAppSalesAutomation.Infrastructure.WhatsApp.WhatsAppWebhookSubscription.EnsureAsync(
+                _httpClient, root, waba, token, Get(stored, "WhatsApp:AppId"), cancellationToken);
+            subscribed = outcome != WhatsAppSalesAutomation.Infrastructure.WhatsApp.WhatsAppWebhookSubscription.Outcome.Failed;
         }
 
         return account.Error is null
@@ -94,22 +95,6 @@ public class PlatformWhatsAppVerifier : IPlatformWhatsAppVerifier
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(root, relative));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        try
-        {
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            return response.IsSuccessStatusCode ? (body, null) : (null, $"HTTP {(int)response.StatusCode} - {DescribeMetaError(body)}");
-        }
-        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
-        {
-            return (null, $"could not reach Meta ({ex.GetType().Name}).");
-        }
-    }
-
-    private async Task<(string? Body, string? Error)> PostAsync(Uri root, string relative, string token, CancellationToken cancellationToken)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(root, relative)) { Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json") };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         try
         {
             using var response = await _httpClient.SendAsync(request, cancellationToken);
