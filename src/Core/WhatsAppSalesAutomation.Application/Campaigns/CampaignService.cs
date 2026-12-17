@@ -76,8 +76,11 @@ public class CampaignService : ICampaignService
 
         var ids = await query
             // Retired campaigns sink to the bottom of the grid, newest first within each group.
-            .OrderBy(c => c.RetiredAt != null)
-            .ThenByDescending(c => c.CreatedAt)
+            .ApplySort(request, q => q.OrderBy(c => c.RetiredAt != null).ThenByDescending(c => c.CreatedAt), c => c.Id,
+                ("name", c => c.Name),
+                // Timeline: the scheduled start; campaigns with no schedule use the day they were created.
+                ("timeline", c => c.ScheduledStartAt ?? c.StartedAt ?? c.CreatedAt),
+                ("status", c => c.Status))
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
             .Select(c => c.Id)

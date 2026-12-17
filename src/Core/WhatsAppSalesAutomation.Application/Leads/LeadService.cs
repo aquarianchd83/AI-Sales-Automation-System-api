@@ -67,8 +67,13 @@ public class LeadService : ILeadService
         }
 
         var rows = await query
-            .OrderByDescending(x => x.Lead.ScoreNumeric)
-            .ThenByDescending(x => x.Lead.LastActivityAt ?? x.Lead.CreatedAt)
+            .ApplySort(request,
+                q => q.OrderByDescending(x => x.Lead.ScoreNumeric).ThenByDescending(x => x.Lead.LastActivityAt ?? x.Lead.CreatedAt),
+                x => x.Lead.Id,
+                ("customer", x => (x.Customer.FirstName ?? "") + " " + (x.Customer.LastName ?? "")),
+                ("stage", x => x.Lead.Stage),
+                ("score", x => x.Lead.ScoreNumeric),
+                ("lastActivityAt", x => x.Lead.LastActivityAt ?? x.Lead.CreatedAt))
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
             .ToListAsync(cancellationToken);

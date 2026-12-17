@@ -57,6 +57,37 @@ public sealed class ListPagingAndImportTests : IDisposable
         return customer;
     }
 
+    [Fact]
+    public async Task Customers_sort_by_the_clicked_column_and_unknown_columns_keep_the_default_order()
+    {
+        var chetan = await AddCustomerAsync("Chetan");
+        var asha = await AddCustomerAsync("Asha");
+        var bela = await AddCustomerAsync("Bela");
+
+        var asc = await Customers().GetPagedAsync(new PagedRequest { SortBy = "name", SortDir = "asc" });
+        var desc = await Customers().GetPagedAsync(new PagedRequest { SortBy = "name", SortDir = "desc" });
+        var phone = await Customers().GetPagedAsync(new PagedRequest { SortBy = "phoneNumberE164", SortDir = "asc" });
+        var unknown = await Customers().GetPagedAsync(new PagedRequest { SortBy = "nope; drop table", SortDir = "asc" });
+
+        Assert.Equal(new[] { asha.Id, bela.Id, chetan.Id }, asc.Items.Select(c => c.Id));
+        Assert.Equal(new[] { chetan.Id, bela.Id, asha.Id }, desc.Items.Select(c => c.Id));
+        Assert.Equal(new[] { chetan.Id, asha.Id, bela.Id }, phone.Items.Select(c => c.Id));
+        Assert.Equal(3, unknown.Items.Count);
+    }
+
+    [Fact]
+    public async Task Conversations_sort_by_customer_name()
+    {
+        var bela = await AddCustomerAsync("Bela");
+        var asha = await AddCustomerAsync("Asha");
+        _db.Conversations.AddRange(new Conversation { CustomerId = bela.Id }, new Conversation { CustomerId = asha.Id });
+        await _db.SaveChangesAsync();
+
+        var page = await Conversations().GetPagedAsync(new PagedRequest { SortBy = "customer", SortDir = "asc" });
+
+        Assert.Equal(new[] { asha.Id, bela.Id }, page.Items.Select(c => c.CustomerId));
+    }
+
     [Theory]
     [InlineData(1, 10, 7)] // short first page: total comes from the page itself
     [InlineData(2, 5, 7)]  // short last page

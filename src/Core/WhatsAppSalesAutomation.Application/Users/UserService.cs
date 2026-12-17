@@ -56,7 +56,11 @@ public class UserService : IUserService
         }
 
         var users = await query
-            .OrderBy(u => u.FullName)
+            .ApplySort(request, q => q.OrderBy(u => u.FullName), u => u.Id,
+                ("fullName", u => u.FullName),
+                ("email", u => u.Email),
+                ("isActive", u => u.IsActive),
+                ("lastLoginAt", u => u.LastLoginAt))
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
             .ToListAsync(cancellationToken);

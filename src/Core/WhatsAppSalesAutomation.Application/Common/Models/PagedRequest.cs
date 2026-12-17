@@ -22,4 +22,10 @@ public record PagedRequest
     }
 
     public string? Search { get; init; }
+
+    /// <summary>The column the user clicked to sort by (a grid's own column key). Unknown or empty keeps the grid's default order.</summary>
+    public string? SortBy { get; init; }
+
+    /// <summary><c>desc</c> sorts high to low; anything else is ascending.</summary>
+    public string? SortDir { get; init; }
 }
