@@ -44,7 +44,10 @@ public record DeliveryTrackingCampaignOptionDto(Guid Id, string Name);
 public record DeliveryTrackingQuery(Guid? TenantId, Guid? CampaignId, string? Status, DateTime? FromUtc, DateTime? ToUtc, string? Search, int Page = 1, int PageSize = 50, string? Source = null)
 {
     /// <summary>True for messages the platform sent from its own WhatsApp number (notices, admin chat), false for tenants' campaign messages.</summary>
-    public bool IsPlatform => string.Equals(Source, "platform", StringComparison.OrdinalIgnoreCase);
+    public bool IsPlatform => string.Equals(Source, "platform", StringComparison.OrdinalIgnoreCase) || IsTest;
+
+    /// <summary>True for the Test Message tab: the "send a test message" sends of tenants and the platform admin.</summary>
+    public bool IsTest => string.Equals(Source, "test", StringComparison.OrdinalIgnoreCase);
 }
 
 public interface IPlatformDeliveryTrackingService
@@ -83,7 +86,8 @@ public static class DeliveryFailureReasons
         "131052" or "131053" => "WhatsApp could not download or process the photo, video or file in the message.",
         "131056" => "Too many messages went to the same customer too quickly, so WhatsApp paused them for a while. It will be tried again automatically.",
         "130429" or "131048" or "80007" => "Too many messages were sent at once, so WhatsApp applied a speed limit. It will continue by itself after a short while.",
-        "131031" or "131030" or "131045" or "131005" => "The tenant's WhatsApp account is locked, restricted or not registered properly. Check the WhatsApp connection.",
+        "131030" => "This phone number is not on the allowed recipients list of the Meta app, which is still in test mode. Add the number in Meta (WhatsApp > API setup > To), or switch the app to Live, then try again.",
+        "131031" or "131045" or "131005" => "The tenant's WhatsApp account is locked, restricted or not registered properly. Check the WhatsApp connection.",
         "131042" => "There is a payment problem on the Meta account (payment method missing or credit used up). Check it in Meta Business Manager.",
         "132000" or "132012" => "The values filled into the template (name, details) do not match what the template expects.",
         "132001" => "This template does not exist on Meta (it was deleted or the name is wrong).",
@@ -219,12 +223,12 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
     /// platform's conversations, not with a tenant's campaigns, and their status is kept up to date by the same delivery webhook.</summary>
     private IQueryable<Domain.Entities.Platform.PlatformConversationMessage> PlatformMessages(DeliveryTrackingQuery q, bool applyStatus)
     {
-        var query = _context.PlatformConversationMessages.AsNoTracking().Where(m => m.Direction == MessageDirection.Outbound);
+        var query = _context.PlatformConversationMessages.AsNoTracking().Where(m => m.Direction == MessageDirection.Outbound && m.IsTest == q.IsTest);
         // A campaign belongs to a tenant's own sending, so asking for one campaign can never match a platform message.
         if (q.CampaignId is not null)
             return query.Where(m => false);
         if (q.TenantId is { } tid)
-            query = query.Where(m => m.Conversation!.TenantId == tid);
+            query = query.Where(m => (m.IsTest ? m.TestTenantId : m.Conversation!.TenantId) == tid);
         if (q.FromUtc is { } from)
             query = query.Where(m => m.SentAtUtc >= from);
         if (q.ToUtc is { } to)
@@ -232,7 +236,7 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
         var term = q.Search?.Trim();
         if (!string.IsNullOrEmpty(term))
             query = query.Where(m => m.Conversation!.PhoneE164.Contains(term) || (m.Conversation.ContactName != null && m.Conversation.ContactName.Contains(term)) ||
-                (m.Conversation.TenantId != null && _context.Tenants.IgnoreQueryFilters().Any(t => t.Id == m.Conversation.TenantId && t.Name.Contains(term))));
+                _context.Tenants.IgnoreQueryFilters().Any(t => t.Name.Contains(term) && t.Id == (m.IsTest ? m.TestTenantId : m.Conversation.TenantId)));
         if (applyStatus && !string.IsNullOrEmpty(q.Status))
         {
             query = q.Status.ToLowerInvariant() switch
@@ -257,8 +261,8 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
         var rows = await query.OrderByDescending(m => m.SentAtUtc).Skip((page - 1) * size).Take(size)
             .Select(m => new
             {
-                m.Id, m.TemplateName, m.Status, m.ErrorMessage, m.WhatsAppMessageId, m.SentAtUtc, m.SentByEmail,
-                Phone = m.Conversation!.PhoneE164, ContactName = m.Conversation.ContactName, TenantId = m.Conversation.TenantId,
+                m.Id, m.TemplateName, m.Status, m.ErrorMessage, m.WhatsAppMessageId, m.SentAtUtc, m.SentByEmail, m.TestSource,
+                Phone = m.Conversation!.PhoneE164, ContactName = m.Conversation.ContactName, TenantId = m.IsTest ? m.TestTenantId : m.Conversation.TenantId, m.IsTest,
             }).ToListAsync(cancellationToken);
 
         var tenantIds = rows.Where(r => r.TenantId != null).Select(r => r.TenantId!.Value).Distinct().ToList();
@@ -268,12 +272,12 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
         {
             var tenantName = r.TenantId is { } t ? tenants.GetValueOrDefault(t, "-") : "(number not linked to a tenant)";
             var (stage, reason, where, code, raw) = DescribePlatform(r.Status, r.ErrorMessage, r.WhatsAppMessageId);
-            var sentBy = r.SentByEmail is { Length: > 0 } email ? $"Platform admin ({email})" : "Automatic notice or test";
+            var sentBy = r.TestSource is { Length: > 0 } ts ? ts : r.SentByEmail is { Length: > 0 } email ? $"Platform admin ({email})" : "Automatic notice or test";
             return new DeliveryTrackingRowDto(
                 r.Id, r.TenantId ?? Guid.Empty, tenantName, null, null,
-                string.IsNullOrWhiteSpace(r.ContactName) ? tenantName : r.ContactName!, DeliveryFailureReasons.MaskPhone(r.Phone),
+                r.IsTest || string.IsNullOrWhiteSpace(r.ContactName) ? tenantName : r.ContactName!, DeliveryFailureReasons.MaskPhone(r.Phone),
                 null, r.TemplateName, r.Status.ToString(), stage, reason, where, code, raw,
-                1, r.SentAtUtc, r.Status == MessageStatus.Queued ? null : r.SentAtUtc, null, null, "Platform", sentBy);
+                1, r.SentAtUtc, r.Status == MessageStatus.Queued ? null : r.SentAtUtc, null, null, q.IsTest ? "Test" : "Platform", sentBy);
         }).ToList();
 
         return new DeliveryTrackingPageDto(items, total, page, size);

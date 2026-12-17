@@ -185,12 +185,14 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
     private readonly IAppSettingsStore _store;
     private readonly IValidator<UpdatePlatformWhatsAppSettingsRequest> _validator;
     private readonly IPlatformWhatsAppSender _sender;
+    private readonly IPlatformMessageLog? _messageLog;
 
-    public PlatformWhatsAppSettingsService(IAppSettingsStore store, IValidator<UpdatePlatformWhatsAppSettingsRequest> validator, IPlatformWhatsAppSender sender)
+    public PlatformWhatsAppSettingsService(IAppSettingsStore store, IValidator<UpdatePlatformWhatsAppSettingsRequest> validator, IPlatformWhatsAppSender sender, IPlatformMessageLog? messageLog = null)
     {
         _store = store;
         _validator = validator;
         _sender = sender;
+        _messageLog = messageLog;
     }
 
     public async Task<PlatformWhatsAppSettingsDto> GetAsync(CancellationToken cancellationToken = default) =>
@@ -328,6 +330,9 @@ public class PlatformWhatsAppSettingsService : IPlatformWhatsAppSettingsService
 
         var sent = await _sender.SendTemplateAsync(
             phone, PlatformTemplateCatalog.ConnectionTestTemplate, PlatformTemplateCatalog.ConnectionTestLanguage, Array.Empty<string>(), cancellationToken);
+
+        if (_messageLog is not null)
+            await _messageLog.RecordTestAsync(phone, null, PlatformTemplateCatalog.ConnectionTestTemplate, "Test message: Meta's sample message", sent, "Platform admin test (WhatsApp page)", cancellationToken);
 
         if (sent.Success)
             return new DeliveryTestResultDto(true, $"Sent Meta's sample message to {phone}.");

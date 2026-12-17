@@ -29,10 +29,13 @@ public class TenantWhatsAppConnectionVerifier : ITenantWhatsAppConnectionVerifie
     private readonly ApplicationDbContext _context;
     private readonly IDataProtectionProvider _dataProtectionProvider;
     private readonly IDateTimeProvider _dateTime;
+    private readonly IAppSettingsStore? _store;
 
     public TenantWhatsAppConnectionVerifier(
-        HttpClient httpClient, ApplicationDbContext context, IDataProtectionProvider dataProtectionProvider, IDateTimeProvider dateTime)
+        HttpClient httpClient, ApplicationDbContext context, IDataProtectionProvider dataProtectionProvider, IDateTimeProvider dateTime,
+        IAppSettingsStore? store = null)
     {
+        _store = store;
         _httpClient = httpClient;
         _context = context;
         _dataProtectionProvider = dataProtectionProvider;
@@ -57,7 +60,31 @@ public class TenantWhatsAppConnectionVerifier : ITenantWhatsAppConnectionVerifie
         row.VerifiedName = ok ? verifiedName : null;
         await _context.SaveChangesAsync(cancellationToken);
 
+        // Meta only sends delivery receipts and replies for an account that is subscribed to this app. A manually entered token never did that
+        // step, so a verified connection is subscribed here (best effort: it never changes the verify result).
+        if (ok)
+            await TrySubscribeAsync(row, cancellationToken);
+
         return TenantWhatsAppConfigProvider.ToDto(row);
+    }
+
+    private async Task TrySubscribeAsync(TenantWhatsAppConfig row, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(row.WhatsAppBusinessAccountId) || row.AccessToken is null)
+            return;
+        try
+        {
+            var token = AppSettingsSecretProtection.CreateProtector(_dataProtectionProvider).Unprotect(row.AccessToken);
+            var baseUrl = row.ApiBaseUrl.EndsWith('/') ? row.ApiBaseUrl : $"{row.ApiBaseUrl}/";
+            string? appId = null;
+            if (_store is not null)
+                appId = (await _store.GetAllAsync(cancellationToken)).GetValueOrDefault("WhatsApp:AppId")?.Trim();
+            await WhatsAppWebhookSubscription.EnsureAsync(_httpClient, new Uri($"{baseUrl}{row.ApiVersion}/"), row.WhatsAppBusinessAccountId, token, appId, cancellationToken);
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            // Best effort: delivery receipts simply will not arrive until the account is subscribed in Meta.
+        }
     }
 
     public async Task<WhatsAppPaymentStatusDto> CheckPaymentMethodAsync(Guid tenantId, CancellationToken cancellationToken = default)

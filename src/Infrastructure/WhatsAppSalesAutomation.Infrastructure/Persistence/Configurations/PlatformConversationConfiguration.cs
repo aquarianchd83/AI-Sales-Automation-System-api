@@ -36,6 +36,7 @@ public class PlatformConversationMessageConfiguration : IEntityTypeConfiguration
         builder.Property(m => m.WhatsAppMessageId).HasMaxLength(200);
         builder.Property(m => m.ErrorMessage).HasMaxLength(1000);
         builder.Property(m => m.SentByEmail).HasMaxLength(256);
+        builder.Property(m => m.TestSource).HasMaxLength(100);
 
         builder.HasIndex(m => new { m.ConversationId, m.SentAtUtc });
         builder.HasIndex(m => m.WhatsAppMessageId);

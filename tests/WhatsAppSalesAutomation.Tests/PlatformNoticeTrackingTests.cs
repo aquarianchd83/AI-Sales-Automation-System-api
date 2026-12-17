@@ -53,6 +53,31 @@ public sealed class PlatformNoticeTrackingTests : IDisposable
     }
 
     [Fact]
+    public async Task A_test_message_is_listed_only_on_the_test_tab_for_its_own_tenant_and_stays_out_of_the_chat()
+    {
+        await Log().RecordAsync("+919820098200", null, "billing_alert", "real notice", new DeliveryResult(true, MessageId: "wamid.real"));
+        await Log().RecordTestAsync("+919820098200", _tenant, "hello_world", "Test message", new DeliveryResult(true, MessageId: "wamid.t1"), "Tenant test (WhatsApp Settings)");
+
+        var test = await Tracking().ListAsync(new DeliveryTrackingQuery(null, null, null, null, null, null, Source: "test"), default);
+        var row = Assert.Single(test.Items);
+        Assert.Equal("Acme Traders", row.TenantName);
+        Assert.Equal("Test", row.Source);
+        Assert.Equal("Tenant test (WhatsApp Settings)", row.SentBy);
+
+        var notices = await Tracking().ListAsync(new DeliveryTrackingQuery(null, null, null, null, null, null, Source: "platform"), default);
+        Assert.Equal("billing_alert", Assert.Single(notices.Items).TemplateName);
+
+        var forTenant = await Tracking().ListAsync(new DeliveryTrackingQuery(_tenant, null, null, null, null, null, Source: "test"), default);
+        Assert.Single(forTenant.Items);
+        Assert.Equal(1, (await Tracking().SummaryAsync(new DeliveryTrackingQuery(null, null, null, null, null, null, Source: "test"), default)).Total);
+
+        var conversations = new PlatformConversationService(_h.Db, _h.Users, new FakePlatformWhatsApp(), _h.Clock, NullLogger<PlatformConversationService>.Instance);
+        var chat = Assert.Single(await conversations.ListAsync(null));
+        var detail = await conversations.GetAsync(chat.Id, null, 50);
+        Assert.Equal("real notice", Assert.Single(detail.Messages).Body);
+    }
+
+    [Fact]
     public async Task A_failed_notice_says_why_and_a_skipped_one_is_not_recorded()
     {
         await Log().RecordAsync("+919820098200", _tenant, "billing_alert", "x", new DeliveryResult(false, "[131026] Message undeliverable"));
@@ -62,6 +87,14 @@ public sealed class PlatformNoticeTrackingTests : IDisposable
         var row = Assert.Single(page.Items);
         Assert.Equal("RejectedByWhatsApp", row.Stage);
         Assert.Equal("131026", row.ProviderCode);
+    }
+
+    [Fact]
+    public void Recipient_not_in_the_allowed_list_is_explained_as_a_test_mode_limit_not_a_locked_account()
+    {
+        var reason = DeliveryFailureReasons.Explain("131030");
+        Assert.Contains("allowed recipients", reason);
+        Assert.DoesNotContain("locked", reason);
     }
 
     [Fact]

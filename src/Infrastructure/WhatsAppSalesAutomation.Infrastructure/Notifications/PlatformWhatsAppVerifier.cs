@@ -73,8 +73,20 @@ public class PlatformWhatsAppVerifier : IPlatformWhatsAppVerifier
             return new DeliveryTestResultDto(true, summary + " No WhatsApp Business Account id is saved, so notice templates cannot be managed.");
 
         var account = await AskAsync(root, $"{Uri.EscapeDataString(waba)}?fields=name", token, cancellationToken);
+
+        // Meta only sends delivery receipts and replies for an account that is subscribed to this app. Entering a token by hand never did that
+        // step, so it is done here; adding the same app again changes nothing.
+        var subscribed = false;
+        if (account.Error is null)
+        {
+            var outcome = await WhatsAppSalesAutomation.Infrastructure.WhatsApp.WhatsAppWebhookSubscription.EnsureAsync(
+                _httpClient, root, waba, token, Get(stored, "WhatsApp:AppId"), cancellationToken);
+            subscribed = outcome != WhatsAppSalesAutomation.Infrastructure.WhatsApp.WhatsAppWebhookSubscription.Outcome.Failed;
+        }
+
         return account.Error is null
-            ? new DeliveryTestResultDto(true, summary + " The WhatsApp Business Account is reachable too.")
+            ? new DeliveryTestResultDto(true, summary + " The WhatsApp Business Account is reachable too."
+                + (subscribed ? " Delivery receipts and replies will now reach this app." : " Could not switch on delivery receipts for this account: check in Meta that the account is connected to this app."))
             : new DeliveryTestResultDto(false, summary + $" But the WhatsApp Business Account id was rejected: {account.Error}");
     }
 

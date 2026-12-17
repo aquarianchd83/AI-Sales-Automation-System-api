@@ -148,7 +148,8 @@ public class PlatformConversationService : IPlatformConversationService
 
     public async Task<IReadOnlyList<PlatformConversationDto>> ListAsync(string? search, CancellationToken cancellationToken = default)
     {
-        var query = _context.PlatformConversations.AsNoTracking();
+        // A number that only ever got test messages is not a chat, so it stays out of the list.
+        var query = _context.PlatformConversations.AsNoTracking().Where(c => c.Messages.Any(m => !m.IsTest) || !c.Messages.Any());
         var term = search?.Trim();
         if (!string.IsNullOrEmpty(term))
         {
@@ -169,7 +170,7 @@ public class PlatformConversationService : IPlatformConversationService
             ?? throw new NotFoundException(nameof(PlatformConversation), id);
 
         take = Math.Clamp(take, 1, 200);
-        var query = _context.PlatformConversationMessages.AsNoTracking().Where(m => m.ConversationId == id);
+        var query = _context.PlatformConversationMessages.AsNoTracking().Where(m => m.ConversationId == id && !m.IsTest);
         if (beforeUtc is { } before)
             query = query.Where(m => m.SentAtUtc < before);
 

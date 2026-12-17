@@ -448,7 +448,7 @@ public class PlatformMessageTemplateService : IPlatformMessageTemplateService
 
         var sent = await _sender.SendTemplateAsync(phone, template.WhatsAppTemplateName, template.Language, parameters, cancellationToken, mediaUrl);
         if (_messageLog is not null)
-            await _messageLog.RecordAsync(phone, null, template.WhatsAppTemplateName, $"Test message: {template.BodyText}", sent, cancellationToken);
+            await _messageLog.RecordTestAsync(phone, null, template.WhatsAppTemplateName, $"Test message: {template.BodyText}", sent, "Platform admin test (notice template)", cancellationToken);
         return sent.Success
             ? new DeliveryTestResultDto(true, $"Sent to {phone}.")
             : new DeliveryTestResultDto(false, sent.Note ?? "WhatsApp did not accept the message.");
