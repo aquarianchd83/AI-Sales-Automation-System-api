@@ -80,7 +80,13 @@ public class CampaignService : ICampaignService
                 ("name", c => c.Name),
                 // Timeline: the scheduled start; campaigns with no schedule use the day they were created.
                 ("timeline", c => c.ScheduledStartAt ?? c.StartedAt ?? c.CreatedAt),
-                ("status", c => c.Status))
+                ("status", c => c.Status),
+                // Success: replied / messaged, in tenths of a percent so close campaigns still sort apart; not-started campaigns sort lowest.
+                ("success", c =>
+                    _context.CampaignCustomers.Count(cc => cc.CampaignId == c.Id && cc.LastMessageSentAt != null) == 0
+                        ? -1
+                        : _context.CampaignCustomers.Count(cc => cc.CampaignId == c.Id && cc.LastMessageSentAt != null && cc.LastCustomerResponseAt != null) * 1000
+                          / _context.CampaignCustomers.Count(cc => cc.CampaignId == c.Id && cc.LastMessageSentAt != null)))
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
             .Select(c => c.Id)
@@ -111,9 +117,11 @@ public class CampaignService : ICampaignService
                 .Where(t => templateIds.Contains(t.Id))
                 .ToDictionaryAsync(t => t.Id, t => t.Name, cancellationToken);
 
+        var successById = await LoadSuccessAsync(ids, cancellationToken);
+
         var dtos = ids
             .Where(campaigns.ContainsKey)
-            .Select(id => campaigns[id].ToDto(audienceCounts.GetValueOrDefault(id), templateNames))
+            .Select(id => campaigns[id].ToDto(audienceCounts.GetValueOrDefault(id), templateNames) with { Success = successById.GetValueOrDefault(id) })
             .ToList();
 
         return new PagedResult<CampaignDto>(dtos, totalCount, request.Page, request.PageSize);
@@ -939,7 +947,27 @@ public class CampaignService : ICampaignService
             .Where(t => templateIds.Contains(t.Id))
             .ToDictionaryAsync(t => t.Id, t => t.Name, cancellationToken);
 
-        return campaign.ToDto(audienceCount, templateNames);
+        var success = await LoadSuccessAsync(new List<Guid> { campaign.Id }, cancellationToken);
+        return campaign.ToDto(audienceCount, templateNames) with { Success = success.GetValueOrDefault(campaign.Id) };
+    }
+
+    /// <summary>Reach and reply counts per campaign in one query. "Reached" = the customer has been sent a message; "replied" = they answered
+    /// at some point; a reply after step 0 (the initial message) counts as a reply after a follow-up.</summary>
+    private async Task<Dictionary<Guid, CampaignSuccessDto>> LoadSuccessAsync(List<Guid> campaignIds, CancellationToken cancellationToken)
+    {
+        var rows = await _context.CampaignCustomers.AsNoTracking()
+            .Where(cc => campaignIds.Contains(cc.CampaignId) && cc.LastMessageSentAt != null)
+            .GroupBy(cc => cc.CampaignId)
+            .Select(g => new
+            {
+                CampaignId = g.Key,
+                Reached = g.Count(),
+                Replied = g.Count(cc => cc.LastCustomerResponseAt != null),
+                AfterFollowUp = g.Count(cc => cc.LastCustomerResponseAt != null && cc.CurrentStepNumber > 0)
+            })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(r => r.CampaignId, r => new CampaignSuccessDto(
+            r.Reached, r.Replied, r.AfterFollowUp, r.Reached == 0 ? null : (int)Math.Round(100.0 * r.Replied / r.Reached)));
     }
 
     private static FluentValidation.ValidationException Invalid(string property, string message) =>
