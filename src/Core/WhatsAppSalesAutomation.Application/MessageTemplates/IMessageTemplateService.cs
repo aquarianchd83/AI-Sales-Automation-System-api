@@ -55,4 +55,10 @@ public interface IMessageTemplateService
     /// pushes even an inactive template, since a user explicitly clicking Sync on one row is a
     /// deliberate action rather than the scheduled job's sweep across all active templates.</summary>
     Task<MessageTemplateSyncOneResultDto> SyncOneAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>Read-only catch-up used when the WhatsApp Settings page loads: reads Meta's list for the connected account and copies each
+    /// template's review status and category onto the local rows, so the Settings counts and the Message Templates page never disagree.
+    /// Unlike <see cref="SyncWithMetaAsync"/> it creates and sends nothing on Meta, and resets nothing. Returns how many local templates changed;
+    /// 0 when WhatsApp is not connected or Meta could not be read. Never throws.</summary>
+    Task<int> RefreshStatusesFromMetaAsync(CancellationToken cancellationToken = default);
 }

@@ -68,6 +68,26 @@ public sealed class MessageTemplateSyncAccountTests : IDisposable
     }
 
     [Fact]
+    public async Task Refresh_copies_meta_status_without_creating_anything_on_meta()
+    {
+        var approvedLocally = AddApprovedOnOldAccount("promo_1");
+        var notOnMeta = AddApprovedOnOldAccount("promo_2");
+        _list = new WhatsAppTemplateList(new[]
+        {
+            new WhatsAppRemoteTemplate("old-promo_1", "promo_1", "en", "REJECTED", "MARKETING"),
+        }, true);
+
+        var changed = await Service().RefreshStatusesFromMetaAsync();
+
+        Assert.Equal(1, changed);
+        Assert.Empty(_created);
+        _db.ChangeTracker.Clear();
+        Assert.Equal(WhatsAppTemplateStatus.Rejected, _db.MessageTemplates.Single(x => x.Id == approvedLocally.Id).WhatsAppTemplateStatus);
+        // A template Meta does not list is left exactly as it was (only Sync all resets it).
+        Assert.Equal(WhatsAppTemplateStatus.Approved, _db.MessageTemplates.Single(x => x.Id == notOnMeta.Id).WhatsAppTemplateStatus);
+    }
+
+    [Fact]
     public async Task Templates_the_connected_account_does_not_hold_are_reset_and_sent_again()
     {
         AddApprovedOnOldAccount("follow_2");

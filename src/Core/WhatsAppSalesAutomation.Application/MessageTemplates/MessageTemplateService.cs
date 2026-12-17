@@ -329,6 +329,29 @@ public class MessageTemplateService : IMessageTemplateService
     public async Task<TemplateSyncResultDto> SyncWithMetaAsync(bool copyFromOtherAccounts = false, CancellationToken cancellationToken = default) =>
         await SyncCoreAsync(null, copyFromOtherAccounts, cancellationToken);
 
+    public async Task<int> RefreshStatusesFromMetaAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var list = await _whatsApp.GetTemplateListAsync(cancellationToken);
+            if (!list.Connected || list.Error is not null)
+                return 0;
+
+            var current = await GetCurrentAccountIdAsync(cancellationToken);
+            var (_, _, updated, _) = await PullFromMetaAsync(list.Templates, null, current, cancellationToken);
+            return updated;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // A catch-up that fails must never break the Settings page; the person can still press Sync all.
+            return 0;
+        }
+    }
+
     /// <summary>Same push-then-pull cycle as SyncWithMetaAsync, scoped to a single template - the
     /// per-row "Sync" button. Runs the push phase even if the template is inactive (an explicit,
     /// user-initiated sync on one row is a deliberate action, unlike the bulk job's active-only
