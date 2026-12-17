@@ -53,13 +53,13 @@ public static class SmtpMailer
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Email to {To} failed", toEmail);
-            return new DeliveryResult(false, Describe(ex));
+            return new DeliveryResult(false, Describe(ex, options.Port));
         }
     }
 
     /// <summary>SmtpException's own message is often just "Failure sending mail."; the server's reply or the socket error that
     /// explains it sits in the status code and the inner exceptions.</summary>
-    private static string Describe(Exception ex)
+    public static string Describe(Exception ex, int port = 587)
     {
         var parts = new List<string>();
         for (var current = ex; current is not null; current = current.InnerException)
@@ -77,6 +77,11 @@ public static class SmtpMailer
         // reply (535 "Username and Password not accepted") never reaches the exception.
         if (message.Contains("connection was closed", StringComparison.OrdinalIgnoreCase))
             message += ". This usually means the SMTP server rejected the user name or password (Gmail and Microsoft 365 need an app password, not the account password).";
+
+        // Port 465 expects TLS from the first byte ("implicit SSL"). .NET's SmtpClient only does STARTTLS (port 587), so a 465 connection
+        // just hangs or is dropped, with nothing in the error that says why.
+        if (port == 465)
+            message += ". Port 465 is not supported here: use port 587 with SSL/TLS turned on (the mail provider's STARTTLS port).";
 
         return message;
     }

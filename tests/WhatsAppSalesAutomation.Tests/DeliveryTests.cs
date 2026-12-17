@@ -283,6 +283,14 @@ public class Msg91ClientTests
 public class SmtpMailerTests
 {
     [Fact]
+    public void Port_465_failures_say_to_use_587()
+    {
+        var note = SmtpMailer.Describe(new InvalidOperationException("timed out"), 465);
+        Assert.Contains("port 587", note);
+        Assert.DoesNotContain("port 587", SmtpMailer.Describe(new InvalidOperationException("timed out"), 587));
+    }
+
+    [Fact]
     public async Task With_no_host_the_send_is_skipped_not_failed()
     {
         var result = await SmtpMailer.SendAsync(new SmtpOptions(), "a@example.com", "Hi", "Body", NullLogger.Instance);

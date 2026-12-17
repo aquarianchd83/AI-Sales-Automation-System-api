@@ -38,6 +38,10 @@ public interface IAccountRecoveryService
 
     Task VerifyPhoneAsync(Guid userId, VerifyPhoneRequest request, CancellationToken cancellationToken = default);
 
+    /// <summary>Emails the account's address that its password was just changed, so an owner who did not do it finds out.
+    /// Never throws: a mail problem must not undo a password change that already happened.</summary>
+    Task SendPasswordChangedEmailAsync(ApplicationUser user, CancellationToken cancellationToken = default);
+
     /// <summary>Revokes every live refresh token of the user, so no existing session can renew itself.
     /// An access token already issued still works until it expires (minutes, not days).</summary>
     Task RevokeAllSessionsAsync(Guid userId, CancellationToken cancellationToken = default);
@@ -186,6 +190,26 @@ public class AccountRecoveryService : IAccountRecoveryService
         await _userManager.SetLockoutEndDateAsync(user, null);
         await _userManager.ResetAccessFailedCountAsync(user);
         await RevokeAllSessionsAsync(user.Id, cancellationToken);
+        await SendPasswordChangedEmailAsync(user, cancellationToken);
+    }
+
+    public async Task SendPasswordChangedEmailAsync(ApplicationUser user, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(user.Email))
+                return;
+
+            await SendEmailAsync(user.Email, "Your password was changed",
+                $"Hi {user.FullName},\n\nThe password for your account was just changed and you have been signed out everywhere. " +
+                "If it was you, there is nothing more to do.\n\n" +
+                "If it was not you, reset your password right away from the sign-in page (Forgot password) and contact support.",
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not send the password changed email to user {UserId}", user.Id);
+        }
     }
 
     public async Task SendVerificationEmailAsync(Guid userId, CancellationToken cancellationToken = default)

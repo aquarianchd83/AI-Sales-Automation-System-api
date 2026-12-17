@@ -296,6 +296,23 @@ public sealed class AccountRecoveryTests : IDisposable
     }
 
     [Fact]
+    public async Task Resetting_the_password_emails_a_changed_notice_and_a_mail_failure_does_not_undo_it()
+    {
+        var user = await _h.AddUserAsync();
+        await Recovery().RequestPasswordResetAsync(new ForgotPasswordRequest("asha@example.com"));
+        var token = TokenFrom(_email.Sent[0].Body);
+
+        await Recovery().ResetPasswordAsync(new ResetPasswordRequest("asha@example.com", token, NewPassword));
+
+        Assert.Equal(2, _email.Sent.Count);
+        Assert.Equal("Your password was changed", _email.Sent[1].Subject);
+        Assert.Equal("asha@example.com", _email.Sent[1].To);
+
+        _email.Throw = true;
+        await Recovery().SendPasswordChangedEmailAsync(user);
+    }
+
+    [Fact]
     public async Task A_mail_failure_never_fails_the_caller()
     {
         var user = await _h.AddUserAsync(emailConfirmed: false);

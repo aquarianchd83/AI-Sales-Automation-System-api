@@ -294,6 +294,7 @@ public class AuthService : IAuthService
         // Whoever else holds a session - including a thief - is signed out. The caller's own access token keeps
         // working until it expires, and they sign in again with the new password when it does.
         await _recovery.RevokeAllSessionsAsync(userId, cancellationToken);
+        await _recovery.SendPasswordChangedEmailAsync(user, cancellationToken);
     }
 
     /// <summary>Tells the workspace's admins that someone was just locked out - a forgotten password or a guesser, and only a person can
