@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using WhatsAppSalesAutomation.Application.Billing;
 using WhatsAppSalesAutomation.Application.Common.Exceptions;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
+using WhatsAppSalesAutomation.Application.MessageTemplates;
 using WhatsAppSalesAutomation.Application.MetaOnboarding;
 using WhatsAppSalesAutomation.Application.Platform;
 using WhatsAppSalesAutomation.Application.Tenancy;
@@ -150,8 +151,15 @@ public class TenantSettingsController : ControllerBase
     /// <summary>Where each onboarding step stands now, read from Meta with the saved credentials.</summary>
     [HttpGet("whatsapp/meta-signup/status")]
     public async Task<ActionResult<MetaSignupResultDto>> GetMetaSignupStatus(
-        [FromServices] IMetaEmbeddedSignupService signup, CancellationToken cancellationToken)
-        => Ok(await signup.GetStatusAsync(RequireTenantId(), cancellationToken));
+        [FromServices] IMetaEmbeddedSignupService signup, [FromServices] IMessageTemplateService templates, CancellationToken cancellationToken)
+    {
+        var result = await signup.GetStatusAsync(RequireTenantId(), cancellationToken);
+        // The counts on this page come live from Meta. Bring the Message Templates page up to the same statuses now,
+        // so nobody has to press Sync all just to see what this page already shows.
+        if (result.Templates is { Total: > 0 })
+            await templates.RefreshStatusesFromMetaAsync(cancellationToken);
+        return Ok(result);
+    }
 
     /// <summary>Finishes the sign-in the browser just completed with Meta: exchanges the code, finds the WhatsApp account and
     /// number, saves the credentials encrypted for this tenant, registers the number, turns on webhooks and reads templates.</summary>
