@@ -18,6 +18,26 @@ public record SetFeaturePublishedRequest(bool Published);
 /// feature: no plan includes or excludes it, it is simply on or off for everyone.</summary>
 public record MetaAdsSwitchDto(bool Enabled, DateTime? UpdatedAtUtc);
 
+/// <summary>The platform-wide switch for the "Send a test message" panel on the tenants' WhatsApp Settings page.</summary>
+public record TestMessagePanelSwitchDto(bool Enabled, DateTime? UpdatedAtUtc);
+
+/// <summary>
+/// The platform admin's switch for the tenants' "Send a test message" panel. On, tenants can send test messages from WhatsApp Settings; off, the
+/// panel is hidden and the API refuses the send. On unless a row says otherwise. Stored in the AppSettings table (no schema change).
+/// </summary>
+public static class TestMessagePanelSwitch
+{
+    public const string Key = "Platform:TestMessagePanelSwitch:Enabled";
+    public const string UpdatedKey = "Platform:TestMessagePanelSwitch:UpdatedAtUtc";
+    public const string KeyPrefix = "Platform:TestMessagePanelSwitch:";
+
+    /// <summary>What a tenant sees if a test send is attempted while the switch is off.</summary>
+    public const string OffMessage = "Sending test messages is switched off right now, so nothing was sent.";
+
+    public static bool IsEnabled(IConfiguration? configuration)
+        => !string.Equals(configuration?[Key], "false", StringComparison.OrdinalIgnoreCase);
+}
+
 /// <summary>
 /// The platform-wide publish switch of each <see cref="PlatformFeature"/>. A feature is published unless a row says otherwise, so a new feature
 /// starts live. Stored in the AppSettings table (no schema change) and read back through IConfiguration, which the store reloads on every save, so a
@@ -53,6 +73,10 @@ public interface IPlatformFeatureSwitchService
     MetaAdsSwitchDto GetMetaAds();
 
     Task<MetaAdsSwitchDto> SetMetaAdsAsync(bool enabled, Guid? updatedByUserId, CancellationToken cancellationToken = default);
+
+    TestMessagePanelSwitchDto GetTestMessagePanel();
+
+    Task<TestMessagePanelSwitchDto> SetTestMessagePanelAsync(bool enabled, Guid? updatedByUserId, CancellationToken cancellationToken = default);
 }
 
 public class PlatformFeatureSwitchService : IPlatformFeatureSwitchService
@@ -116,6 +140,27 @@ public class PlatformFeatureSwitchService : IPlatformFeatureSwitchService
 
         await _store.ReplacePrefixesAsync(rows, new[] { MetaAdsSwitch.KeyPrefix }, updatedByUserId, cancellationToken);
         return new MetaAdsSwitchDto(enabled, now);
+    }
+
+    public TestMessagePanelSwitchDto GetTestMessagePanel()
+    {
+        DateTime? at = DateTime.TryParse(_configuration[TestMessagePanelSwitch.UpdatedKey], null,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var parsed) ? DateTime.SpecifyKind(parsed, DateTimeKind.Utc) : null;
+        return new TestMessagePanelSwitchDto(TestMessagePanelSwitch.IsEnabled(_configuration), at);
+    }
+
+    public async Task<TestMessagePanelSwitchDto> SetTestMessagePanelAsync(bool enabled, Guid? updatedByUserId, CancellationToken cancellationToken = default)
+    {
+        var now = _dateTime.UtcNow;
+        var rows = new Dictionary<string, string?>();
+        if (!enabled)
+        {
+            rows[TestMessagePanelSwitch.Key] = "false";
+            rows[TestMessagePanelSwitch.UpdatedKey] = now.ToString("O");
+        }
+
+        await _store.ReplacePrefixesAsync(rows, new[] { TestMessagePanelSwitch.KeyPrefix }, updatedByUserId, cancellationToken);
+        return new TestMessagePanelSwitchDto(enabled, now);
     }
 
     private PlatformFeatureSwitchDto Map(PlatformFeatureInfo info)
