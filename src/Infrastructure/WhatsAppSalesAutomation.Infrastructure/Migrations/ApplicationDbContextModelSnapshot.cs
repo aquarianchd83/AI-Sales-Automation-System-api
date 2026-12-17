@@ -8939,6 +8939,10 @@ namespace WhatsAppSalesAutomation.Infrastructure.Migrations
                     b.Property<string>("WebhookVerifyToken")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("WebhookWarning")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
                     b.Property<string>("WhatsAppBusinessAccountId")
                         .IsRequired()
                         .HasMaxLength(64)

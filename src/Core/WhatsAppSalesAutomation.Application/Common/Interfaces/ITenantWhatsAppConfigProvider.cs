@@ -117,7 +117,8 @@ public record TenantWhatsAppConfigDto(
     string? VerificationError = null,
     string? VerifiedDisplayPhoneNumber = null,
     string? VerifiedName = null,
-    string? ConnectionMode = null)
+    string? ConnectionMode = null,
+    string? WebhookWarning = null)
 {
     /// <summary>Configured and confirmed live by Meta since the last save - what onboarding's WhatsApp step needs.</summary>
     public bool IsVerified => IsConnected && VerifiedAtUtc is not null;

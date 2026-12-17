@@ -62,16 +62,25 @@ public class TenantWhatsAppConnectionVerifier : ITenantWhatsAppConnectionVerifie
 
         // Meta only sends delivery receipts and replies for an account that is subscribed to this app. A manually entered token never did that
         // step, so a verified connection is subscribed here (best effort: it never changes the verify result).
+        row.WebhookWarning = null;
         if (ok)
-            await TrySubscribeAsync(row, cancellationToken);
+        {
+            var subscribed = await TrySubscribeAsync(row, cancellationToken);
+            if (!subscribed)
+            {
+                row.WebhookWarning = "Your number is connected, but WhatsApp could not be told to send delivery updates and replies to AiSaarthi. Message statuses may stay on \"Sent\" until this is fixed. Press Verify to try again, or ask support to help.";
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+        }
 
         return TenantWhatsAppConfigProvider.ToDto(row);
     }
 
-    private async Task TrySubscribeAsync(TenantWhatsAppConfig row, CancellationToken cancellationToken)
+    /// <summary>True when the account is on this app afterwards (already, or just subscribed). A missing WhatsApp Business Account id counts as not subscribed.</summary>
+    private async Task<bool> TrySubscribeAsync(TenantWhatsAppConfig row, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(row.WhatsAppBusinessAccountId) || row.AccessToken is null)
-            return;
+            return false;
         try
         {
             var token = AppSettingsSecretProtection.CreateProtector(_dataProtectionProvider).Unprotect(row.AccessToken);
@@ -79,11 +88,12 @@ public class TenantWhatsAppConnectionVerifier : ITenantWhatsAppConnectionVerifie
             string? appId = null;
             if (_store is not null)
                 appId = (await _store.GetAllAsync(cancellationToken)).GetValueOrDefault("WhatsApp:AppId")?.Trim();
-            await WhatsAppWebhookSubscription.EnsureAsync(_httpClient, new Uri($"{baseUrl}{row.ApiVersion}/"), row.WhatsAppBusinessAccountId, token, appId, cancellationToken);
+            var outcome = await WhatsAppWebhookSubscription.EnsureAsync(_httpClient, new Uri($"{baseUrl}{row.ApiVersion}/"), row.WhatsAppBusinessAccountId, token, appId, cancellationToken);
+            return outcome != WhatsAppWebhookSubscription.Outcome.Failed;
         }
         catch (System.Security.Cryptography.CryptographicException)
         {
-            // Best effort: delivery receipts simply will not arrive until the account is subscribed in Meta.
+            return false;
         }
     }
 
