@@ -57,7 +57,32 @@ public class TenantWhatsAppConnectionVerifier : ITenantWhatsAppConnectionVerifie
         row.VerifiedName = ok ? verifiedName : null;
         await _context.SaveChangesAsync(cancellationToken);
 
+        // Meta only sends delivery receipts and replies for an account that is subscribed to this app. A manually entered token never did that
+        // step, so a verified connection is subscribed here (best effort: it never changes the verify result).
+        if (ok)
+            await TrySubscribeAsync(row, cancellationToken);
+
         return TenantWhatsAppConfigProvider.ToDto(row);
+    }
+
+    private async Task TrySubscribeAsync(TenantWhatsAppConfig row, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(row.WhatsAppBusinessAccountId) || row.AccessToken is null)
+            return;
+        try
+        {
+            var token = AppSettingsSecretProtection.CreateProtector(_dataProtectionProvider).Unprotect(row.AccessToken);
+            var baseUrl = row.ApiBaseUrl.EndsWith('/') ? row.ApiBaseUrl : $"{row.ApiBaseUrl}/";
+            var uri = new Uri(new Uri($"{baseUrl}{row.ApiVersion}/"), $"{Uri.EscapeDataString(row.WhatsAppBusinessAccountId)}/subscribed_apps");
+            using var request = new HttpRequestMessage(HttpMethod.Post, uri) { Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json") };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException || ex is System.Security.Cryptography.CryptographicException
+                                   || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            // Best effort: delivery receipts simply will not arrive until the account is subscribed in Meta.
+        }
     }
 
     public async Task<WhatsAppPaymentStatusDto> CheckPaymentMethodAsync(Guid tenantId, CancellationToken cancellationToken = default)

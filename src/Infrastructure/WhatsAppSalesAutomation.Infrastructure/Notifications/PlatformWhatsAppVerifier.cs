@@ -73,8 +73,19 @@ public class PlatformWhatsAppVerifier : IPlatformWhatsAppVerifier
             return new DeliveryTestResultDto(true, summary + " No WhatsApp Business Account id is saved, so notice templates cannot be managed.");
 
         var account = await AskAsync(root, $"{Uri.EscapeDataString(waba)}?fields=name", token, cancellationToken);
+
+        // Meta only sends delivery receipts and replies for an account that is subscribed to this app. Entering a token by hand never did that
+        // step, so it is done here; adding the same app again changes nothing.
+        var subscribed = false;
+        if (account.Error is null)
+        {
+            var sub = await PostAsync(root, $"{Uri.EscapeDataString(waba)}/subscribed_apps", token, cancellationToken);
+            subscribed = sub.Error is null;
+        }
+
         return account.Error is null
-            ? new DeliveryTestResultDto(true, summary + " The WhatsApp Business Account is reachable too.")
+            ? new DeliveryTestResultDto(true, summary + " The WhatsApp Business Account is reachable too."
+                + (subscribed ? " Delivery receipts and replies will now reach this app." : " Could not switch on delivery receipts for this account: check in Meta that the account is connected to this app."))
             : new DeliveryTestResultDto(false, summary + $" But the WhatsApp Business Account id was rejected: {account.Error}");
     }
 
@@ -83,6 +94,22 @@ public class PlatformWhatsAppVerifier : IPlatformWhatsAppVerifier
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(root, relative));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
+        try
+        {
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            return response.IsSuccessStatusCode ? (body, null) : (null, $"HTTP {(int)response.StatusCode} - {DescribeMetaError(body)}");
+        }
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            return (null, $"could not reach Meta ({ex.GetType().Name}).");
+        }
+    }
+
+    private async Task<(string? Body, string? Error)> PostAsync(Uri root, string relative, string token, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(root, relative)) { Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json") };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         try
         {
             using var response = await _httpClient.SendAsync(request, cancellationToken);

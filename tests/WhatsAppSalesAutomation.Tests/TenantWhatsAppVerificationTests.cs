@@ -83,10 +83,15 @@ public sealed class TenantWhatsAppVerificationTests : IDisposable
 
         await _verifier.VerifyAsync(_tenant);
 
-        var (uri, authorization) = Assert.Single(_meta.Requests);
+        // The first call checks the number; when the account id is saved, a second one subscribes the account to this app (delivery receipts).
+        var (uri, authorization) = _meta.Requests[0];
         Assert.Equal("https://graph.facebook.com/v19.0/1098765?fields=display_phone_number,verified_name", uri);
         Assert.Equal("Bearer EAAG-secret-token", authorization);
-        Assert.DoesNotContain("EAAG", uri);
+        Assert.All(_meta.Requests, r =>
+        {
+            Assert.DoesNotContain("EAAG", r.Item1);
+            Assert.Equal("Bearer EAAG-secret-token", r.Item2);
+        });
     }
 
     [Fact]
