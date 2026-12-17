@@ -132,11 +132,19 @@ public class TenantSettingsController : ControllerBase
         [FromServices] ITenantWhatsAppConnectionVerifier verifier, CancellationToken cancellationToken)
         => Ok(await verifier.CheckPaymentMethodAsync(RequireTenantId(), cancellationToken));
 
+    /// <summary>Whether the platform admin has the test message panel switched on. The WhatsApp Settings page asks this to show or hide the panel.</summary>
+    [HttpGet("whatsapp/test-availability")]
+    public ActionResult<TestMessagePanelAvailabilityDto> GetWhatsAppTestAvailability([FromServices] Microsoft.Extensions.Configuration.IConfiguration configuration)
+        => Ok(new TestMessagePanelAvailabilityDto(TestMessagePanelSwitch.IsEnabled(configuration)));
+
     /// <summary>Sends Meta's sample message (hello_world), or one of the tenant's approved templates when TemplateId is given, from the tenant's saved number to the given number, to prove the connection works. Always 200: the result says whether it worked.</summary>
     [HttpPost("whatsapp/test")]
     public async Task<ActionResult<DeliveryTestResultDto>> SendWhatsAppTest(
-        [FromBody] SendTenantWhatsAppTestRequest request, [FromServices] ITenantWhatsAppTestService tester, CancellationToken cancellationToken)
-        => Ok(await tester.SendTestAsync(request.To, request.TemplateId, cancellationToken));
+        [FromBody] SendTenantWhatsAppTestRequest request, [FromServices] ITenantWhatsAppTestService tester,
+        [FromServices] Microsoft.Extensions.Configuration.IConfiguration configuration, CancellationToken cancellationToken)
+        => TestMessagePanelSwitch.IsEnabled(configuration)
+            ? Ok(await tester.SendTestAsync(request.To, request.TemplateId, cancellationToken))
+            : Ok(new DeliveryTestResultDto(false, TestMessagePanelSwitch.OffMessage));
 
     // ---- "Connect with Meta" (WhatsApp Embedded Signup) ----------------------------------------------------------------
     // A Meta-side problem is never an HTTP error here: it comes back 200 with an issue (plain-language title, message and
@@ -186,3 +194,5 @@ public class TenantSettingsController : ControllerBase
     private Guid RequireTenantId() =>
         _tenantContext.TenantId ?? throw new InvalidOperationException("Authenticated tenant-settings request has no tenant in scope.");
 }
+
+public record TestMessagePanelAvailabilityDto(bool Enabled);
