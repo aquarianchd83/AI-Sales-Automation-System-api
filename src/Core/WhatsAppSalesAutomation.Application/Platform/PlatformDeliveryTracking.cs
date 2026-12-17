@@ -44,7 +44,10 @@ public record DeliveryTrackingCampaignOptionDto(Guid Id, string Name);
 public record DeliveryTrackingQuery(Guid? TenantId, Guid? CampaignId, string? Status, DateTime? FromUtc, DateTime? ToUtc, string? Search, int Page = 1, int PageSize = 50, string? Source = null)
 {
     /// <summary>True for messages the platform sent from its own WhatsApp number (notices, admin chat), false for tenants' campaign messages.</summary>
-    public bool IsPlatform => string.Equals(Source, "platform", StringComparison.OrdinalIgnoreCase);
+    public bool IsPlatform => string.Equals(Source, "platform", StringComparison.OrdinalIgnoreCase) || IsTest;
+
+    /// <summary>True for the Test Message tab: the "send a test message" sends of tenants and the platform admin.</summary>
+    public bool IsTest => string.Equals(Source, "test", StringComparison.OrdinalIgnoreCase);
 }
 
 public interface IPlatformDeliveryTrackingService
@@ -219,12 +222,12 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
     /// platform's conversations, not with a tenant's campaigns, and their status is kept up to date by the same delivery webhook.</summary>
     private IQueryable<Domain.Entities.Platform.PlatformConversationMessage> PlatformMessages(DeliveryTrackingQuery q, bool applyStatus)
     {
-        var query = _context.PlatformConversationMessages.AsNoTracking().Where(m => m.Direction == MessageDirection.Outbound);
+        var query = _context.PlatformConversationMessages.AsNoTracking().Where(m => m.Direction == MessageDirection.Outbound && m.IsTest == q.IsTest);
         // A campaign belongs to a tenant's own sending, so asking for one campaign can never match a platform message.
         if (q.CampaignId is not null)
             return query.Where(m => false);
         if (q.TenantId is { } tid)
-            query = query.Where(m => m.Conversation!.TenantId == tid);
+            query = query.Where(m => (m.IsTest ? m.TestTenantId : m.Conversation!.TenantId) == tid);
         if (q.FromUtc is { } from)
             query = query.Where(m => m.SentAtUtc >= from);
         if (q.ToUtc is { } to)
@@ -232,7 +235,7 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
         var term = q.Search?.Trim();
         if (!string.IsNullOrEmpty(term))
             query = query.Where(m => m.Conversation!.PhoneE164.Contains(term) || (m.Conversation.ContactName != null && m.Conversation.ContactName.Contains(term)) ||
-                (m.Conversation.TenantId != null && _context.Tenants.IgnoreQueryFilters().Any(t => t.Id == m.Conversation.TenantId && t.Name.Contains(term))));
+                _context.Tenants.IgnoreQueryFilters().Any(t => t.Name.Contains(term) && t.Id == (m.IsTest ? m.TestTenantId : m.Conversation.TenantId)));
         if (applyStatus && !string.IsNullOrEmpty(q.Status))
         {
             query = q.Status.ToLowerInvariant() switch
@@ -257,8 +260,8 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
         var rows = await query.OrderByDescending(m => m.SentAtUtc).Skip((page - 1) * size).Take(size)
             .Select(m => new
             {
-                m.Id, m.TemplateName, m.Status, m.ErrorMessage, m.WhatsAppMessageId, m.SentAtUtc, m.SentByEmail,
-                Phone = m.Conversation!.PhoneE164, ContactName = m.Conversation.ContactName, TenantId = m.Conversation.TenantId,
+                m.Id, m.TemplateName, m.Status, m.ErrorMessage, m.WhatsAppMessageId, m.SentAtUtc, m.SentByEmail, m.TestSource,
+                Phone = m.Conversation!.PhoneE164, ContactName = m.Conversation.ContactName, TenantId = m.IsTest ? m.TestTenantId : m.Conversation.TenantId, m.IsTest,
             }).ToListAsync(cancellationToken);
 
         var tenantIds = rows.Where(r => r.TenantId != null).Select(r => r.TenantId!.Value).Distinct().ToList();
@@ -268,12 +271,12 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
         {
             var tenantName = r.TenantId is { } t ? tenants.GetValueOrDefault(t, "-") : "(number not linked to a tenant)";
             var (stage, reason, where, code, raw) = DescribePlatform(r.Status, r.ErrorMessage, r.WhatsAppMessageId);
-            var sentBy = r.SentByEmail is { Length: > 0 } email ? $"Platform admin ({email})" : "Automatic notice or test";
+            var sentBy = r.TestSource is { Length: > 0 } ts ? ts : r.SentByEmail is { Length: > 0 } email ? $"Platform admin ({email})" : "Automatic notice or test";
             return new DeliveryTrackingRowDto(
                 r.Id, r.TenantId ?? Guid.Empty, tenantName, null, null,
-                string.IsNullOrWhiteSpace(r.ContactName) ? tenantName : r.ContactName!, DeliveryFailureReasons.MaskPhone(r.Phone),
+                r.IsTest || string.IsNullOrWhiteSpace(r.ContactName) ? tenantName : r.ContactName!, DeliveryFailureReasons.MaskPhone(r.Phone),
                 null, r.TemplateName, r.Status.ToString(), stage, reason, where, code, raw,
-                1, r.SentAtUtc, r.Status == MessageStatus.Queued ? null : r.SentAtUtc, null, null, "Platform", sentBy);
+                1, r.SentAtUtc, r.Status == MessageStatus.Queued ? null : r.SentAtUtc, null, null, q.IsTest ? "Test" : "Platform", sentBy);
         }).ToList();
 
         return new DeliveryTrackingPageDto(items, total, page, size);

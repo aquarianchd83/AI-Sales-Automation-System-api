@@ -165,7 +165,7 @@ public class InboundWebhookProcessor : IInboundWebhookProcessor
         // Provider ids are only unique within their provider, so the lookup is scoped by it.
         var message = await _context.Messages.FirstOrDefaultAsync(m => m.Provider == provider && m.WhatsAppMessageId == status.WhatsAppMessageId, cancellationToken);
         if (message is null)
-            return StatusApplyOutcome.MessageNotFound;
+            return await ApplyTestMessageStatusAsync(status, cancellationToken);
 
         var newStatus = status.Status.ToLowerInvariant() switch
         {
@@ -193,6 +193,49 @@ public class InboundWebhookProcessor : IInboundWebhookProcessor
             message.FailureReason = status.FailureReason ?? message.FailureReason;
 
         return StatusApplyOutcome.Applied;
+    }
+
+    /// <summary>A "send a test message" from a tenant's WhatsApp Settings is not a campaign message: it is kept with the platform's test messages
+    /// (Delivery Tracking &gt; Test Message), so its receipts are applied there. Anything else is still an unknown message.</summary>
+    private async Task<StatusApplyOutcome> ApplyTestMessageStatusAsync(WhatsAppStatusUpdate status, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(status.WhatsAppMessageId))
+            return StatusApplyOutcome.MessageNotFound;
+        var test = await _context.PlatformConversationMessages.FirstOrDefaultAsync(
+            m => m.IsTest && m.WhatsAppMessageId == status.WhatsAppMessageId, cancellationToken);
+        if (test is null)
+            return StatusApplyOutcome.MessageNotFound;
+
+        var next = status.Status.ToLowerInvariant() switch
+        {
+            "sent" => MessageStatus.Sent,
+            "delivered" => MessageStatus.Delivered,
+            "read" => MessageStatus.Read,
+            "failed" => MessageStatus.Failed,
+            _ => (MessageStatus?)null
+        };
+        if (next is not { } n)
+            return StatusApplyOutcome.NoChange;
+
+        var at = status.Timestamp == default ? _dateTime.UtcNow : DateTime.SpecifyKind(status.Timestamp, DateTimeKind.Utc);
+        var changed = false;
+        if (n == MessageStatus.Delivered && test.DeliveredAtUtc is null) { test.DeliveredAtUtc = at; changed = true; }
+        if (n == MessageStatus.Read && test.ReadAtUtc is null) { test.ReadAtUtc = at; changed = true; }
+        if (n == MessageStatus.Failed && test.FailedAtUtc is null) { test.FailedAtUtc = at; changed = true; }
+
+        static int Rank(MessageStatus s) => s switch { MessageStatus.Queued => 0, MessageStatus.Sent => 1, MessageStatus.Delivered => 2, MessageStatus.Read => 3, _ => -1 };
+        if (n == MessageStatus.Failed)
+        {
+            test.Status = MessageStatus.Failed;
+            test.ErrorMessage = status.FailureReason ?? test.ErrorMessage ?? "WhatsApp did not deliver the message.";
+            changed = true;
+        }
+        else if (test.Status != MessageStatus.Failed && Rank(n) > Rank(test.Status))
+        {
+            test.Status = n;
+            changed = true;
+        }
+        return changed ? StatusApplyOutcome.Applied : StatusApplyOutcome.NoChange;
     }
 
     /// <summary>

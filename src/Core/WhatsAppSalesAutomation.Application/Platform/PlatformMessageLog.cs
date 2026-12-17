@@ -17,6 +17,9 @@ public interface IPlatformMessageLog
 {
     /// <summary>Never throws: a log failure must not break the notice itself.</summary>
     Task RecordAsync(string toPhone, Guid? tenantId, string? templateName, string? body, DeliveryResult result, CancellationToken cancellationToken = default);
+
+    /// <summary>Same, for a "send a test message" button: the row is flagged as a test (shown only on Delivery Tracking's Test Message tab, never in the admin chat).</summary>
+    Task RecordTestAsync(string toPhone, Guid? tenantId, string? templateName, string? body, DeliveryResult result, string testSource, CancellationToken cancellationToken = default);
 }
 
 public class PlatformMessageLog : IPlatformMessageLog
@@ -32,7 +35,13 @@ public class PlatformMessageLog : IPlatformMessageLog
         _logger = logger;
     }
 
-    public async Task RecordAsync(string toPhone, Guid? tenantId, string? templateName, string? body, DeliveryResult result, CancellationToken cancellationToken = default)
+    public Task RecordAsync(string toPhone, Guid? tenantId, string? templateName, string? body, DeliveryResult result, CancellationToken cancellationToken = default)
+        => RecordCoreAsync(toPhone, tenantId, templateName, body, result, null, cancellationToken);
+
+    public Task RecordTestAsync(string toPhone, Guid? tenantId, string? templateName, string? body, DeliveryResult result, string testSource, CancellationToken cancellationToken = default)
+        => RecordCoreAsync(toPhone, tenantId, templateName, body, result, testSource, cancellationToken);
+
+    private async Task RecordCoreAsync(string toPhone, Guid? tenantId, string? templateName, string? body, DeliveryResult result, string? testSource, CancellationToken cancellationToken)
     {
         try
         {
@@ -49,7 +58,7 @@ public class PlatformMessageLog : IPlatformMessageLog
                 conversation = new PlatformConversation { PhoneE164 = phone, TenantId = tenantId };
                 _context.PlatformConversations.Add(conversation);
             }
-            else if (tenantId is not null && conversation.TenantId != tenantId)
+            else if (testSource is null && tenantId is not null && conversation.TenantId != tenantId)
             {
                 conversation.TenantId = tenantId;
             }
@@ -64,11 +73,15 @@ public class PlatformMessageLog : IPlatformMessageLog
                 WhatsAppMessageId = result.MessageId,
                 Status = result.Success ? MessageStatus.Sent : MessageStatus.Failed,
                 ErrorMessage = result.Success ? null : Truncate(result.Note ?? "WhatsApp did not accept the message.", 1000),
-                SentAtUtc = now
+                SentAtUtc = now,
+                IsTest = testSource is not null,
+                TestSource = testSource,
+                TestTenantId = testSource is null ? null : tenantId
             };
             _context.PlatformConversationMessages.Add(message);
 
-            if (conversation.LastMessageAtUtc is null || now >= conversation.LastMessageAtUtc)
+            // A test message is not part of the admin chat, so it never changes the chat list preview.
+            if (testSource is null && (conversation.LastMessageAtUtc is null || now >= conversation.LastMessageAtUtc))
             {
                 conversation.LastMessageAtUtc = now;
                 conversation.LastMessagePreview = Truncate(text, 200);

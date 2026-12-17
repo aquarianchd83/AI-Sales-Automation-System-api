@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using WhatsAppSalesAutomation.Application.Common;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
+using WhatsAppSalesAutomation.Application.Notifications;
 using WhatsAppSalesAutomation.Application.Platform;
 using WhatsAppSalesAutomation.Domain.Entities.Customers;
 using WhatsAppSalesAutomation.Domain.Enums;
@@ -25,14 +26,19 @@ public sealed class TenantWhatsAppTestService : ITenantWhatsAppTestService
     private readonly IWhatsAppService _whatsApp;
     private readonly IApplicationDbContext _context;
     private readonly IMediaStorageService? _mediaStorage;
+    private readonly IPlatformMessageLog? _messageLog;
+    private readonly ITenantContext? _tenantContext;
 
     public TenantWhatsAppTestService(
-        ITenantWhatsAppConfigProvider config, IWhatsAppService whatsApp, IApplicationDbContext context, IMediaStorageService? mediaStorage = null)
+        ITenantWhatsAppConfigProvider config, IWhatsAppService whatsApp, IApplicationDbContext context, IMediaStorageService? mediaStorage = null,
+        IPlatformMessageLog? messageLog = null, ITenantContext? tenantContext = null)
     {
         _config = config;
         _whatsApp = whatsApp;
         _context = context;
         _mediaStorage = mediaStorage;
+        _messageLog = messageLog;
+        _tenantContext = tenantContext;
     }
 
     public async Task<DeliveryTestResultDto> SendTestAsync(string toPhone, Guid? templateId = null, CancellationToken cancellationToken = default)
@@ -75,6 +81,11 @@ public sealed class TenantWhatsAppTestService : ITenantWhatsAppTestService
         }
 
         var sent = await _whatsApp.SendTemplateMessageAsync(phone, templateName, language, values, mediaUrl, cancellationToken);
+
+        // Remembered with Meta's message id so the delivery receipt can update it and Delivery Tracking (Test Message tab) can show it.
+        if (_messageLog is not null)
+            await _messageLog.RecordTestAsync(phone, _tenantContext?.TenantId, templateName, $"Test message: {templateName}",
+                new DeliveryResult(sent.Success, sent.ErrorMessage, MessageId: sent.WhatsAppMessageId), "Tenant test (WhatsApp Settings)", cancellationToken);
 
         if (sent.Success)
             return new DeliveryTestResultDto(true, $"Test message sent to {phone}. It should reach that WhatsApp in a few seconds.");

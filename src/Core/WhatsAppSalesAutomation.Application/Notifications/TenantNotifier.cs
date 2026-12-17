@@ -151,8 +151,14 @@ public class TenantNotifier : ITenantNotifier
 
                 // Remembered with Meta's message id, so the delivery receipt can update it and Delivery Tracking can show it.
                 if (_messageLog is not null)
-                    await _messageLog.RecordAsync(whatsAppTo, request.TenantId, sentTemplateName,
-                        $"{request.Title}\n\n{request.WhatsAppBody ?? request.Body}", sent, cancellationToken);
+                {
+                    var noticeText = $"{request.Title}\n\n{request.WhatsAppBody ?? request.Body}";
+                    // "Send a test alert" on the tenant's billing page uses an episode that starts with "test:".
+                    if (request.EpisodeKey.StartsWith("test:", StringComparison.Ordinal))
+                        await _messageLog.RecordTestAsync(whatsAppTo, request.TenantId, sentTemplateName, noticeText, sent, "Tenant test alert (Billing)", cancellationToken);
+                    else
+                        await _messageLog.RecordAsync(whatsAppTo, request.TenantId, sentTemplateName, noticeText, sent, cancellationToken);
+                }
 
                 notification.WhatsAppStatus = sent.Skipped ? DeliveryStatus.Skipped : sent.Success ? DeliveryStatus.Sent : DeliveryStatus.Failed;
                 if (sent.Note is not null) notes.Add(sent.Note.StartsWith("whatsapp:") ? sent.Note : $"whatsapp: {sent.Note}");

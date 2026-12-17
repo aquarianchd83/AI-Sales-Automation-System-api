@@ -36,6 +36,16 @@ public class PlatformConversationMessage : BaseEntity
     /// <summary>When it was sent or received, by Meta's clock for an inbound message.</summary>
     public DateTime SentAtUtc { get; set; }
 
+    /// <summary>True for a "send a test message" button press (tenant WhatsApp Settings, platform WhatsApp page, notice template test). Kept for
+    /// Delivery Tracking only: never shown in the admin chat and never counted as a conversation message.</summary>
+    public bool IsTest { get; set; }
+
+    /// <summary>Where a test message was sent from, in words for the admin (for example "Tenant test (WhatsApp Settings)").</summary>
+    public string? TestSource { get; set; }
+
+    /// <summary>The tenant a test message belongs to. Kept on the message itself because the chat number it went to may be linked to another tenant.</summary>
+    public Guid? TestTenantId { get; set; }
+
     /// <summary>When WhatsApp reported the message reached the phone (outbound only; empty for messages sent before this was recorded).</summary>
     public DateTime? DeliveredAtUtc { get; set; }
 
