@@ -22,7 +22,13 @@ public class ErrorLogService : IErrorLogService
         var filtered = Filter(query);
 
         var rows = await filtered
-            .OrderByDescending(e => e.OccurredAtUtc)
+            .ApplySort(query, q => q.OrderByDescending(e => e.OccurredAtUtc), e => e.Id,
+                ("occurredAtUtc", e => e.OccurredAtUtc),
+                ("errorCode", e => e.ErrorCode),
+                ("tenant", e => _context.Tenants.IgnoreQueryFilters().Where(t => t.Id == e.TenantId).Select(t => t.Name).FirstOrDefault()),
+                ("module", e => e.Module),
+                ("level", e => e.Level),
+                ("message", e => e.Message))
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .ToListAsync(cancellationToken);

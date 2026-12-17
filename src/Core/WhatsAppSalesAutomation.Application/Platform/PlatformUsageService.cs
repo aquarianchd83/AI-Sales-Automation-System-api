@@ -41,14 +41,57 @@ public class PlatformUsageService : IPlatformUsageService
             tenants = tenants.Where(t => t.Name.Contains(search) || t.Slug.Contains(search));
         }
 
+        // Name and sign-up date sort in the database. The other columns are worked out per tenant below (this month's
+        // messages, spend and so on), so sorting by one of those works out every matching tenant first, then sorts and pages.
+        var sortsOnComputed = !string.IsNullOrWhiteSpace(query.SortBy)
+            && !string.Equals(query.SortBy.Trim(), "tenant", StringComparison.OrdinalIgnoreCase)
+            && ComputedSortKeys.Contains(query.SortBy.Trim());
+        if (sortsOnComputed)
+            return await GetPagedSortedOnComputedAsync(tenants, query, cancellationToken);
+
         var page = await tenants
-            .OrderByDescending(t => t.CreatedAt)
+            .ApplySort(query, q => q.OrderByDescending(t => t.CreatedAt), t => t.Id,
+                ("tenant", t => t.Name))
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
-            .Select(t => new { t.Id, t.Name })
+            .Select(t => new TenantRef(t.Id, t.Name))
             .ToListAsync(cancellationToken);
         var totalCount = await tenants.CountForPageAsync(query.Page, query.PageSize, page.Count, cancellationToken);
 
+        return new PagedResult<PlatformTenantUsageDto>(await BuildItemsAsync(page, cancellationToken), totalCount, query.Page, query.PageSize);
+    }
+
+    private sealed record TenantRef(Guid Id, string Name);
+
+    private static readonly HashSet<string> ComputedSortKeys = new(StringComparer.OrdinalIgnoreCase)
+        { "messages", "users", "ai", "whatsAppSpend", "discovery", "total" };
+
+    private async Task<PagedResult<PlatformTenantUsageDto>> GetPagedSortedOnComputedAsync(
+        IQueryable<Domain.Entities.Tenancy.Tenant> tenants, PagedRequest query, CancellationToken cancellationToken)
+    {
+        var all = await tenants.OrderByDescending(t => t.CreatedAt).ThenBy(t => t.Id)
+            .Select(t => new TenantRef(t.Id, t.Name))
+            .ToListAsync(cancellationToken);
+
+        // In chunks, so the id lists sent to the database stay small however many tenants there are.
+        var items = new List<PlatformTenantUsageDto>(all.Count);
+        foreach (var chunk in all.Chunk(500))
+            items.AddRange(await BuildItemsAsync(chunk.ToList(), cancellationToken));
+
+        var sorted = items.SortInMemory(query.SortBy, query.SortDir,
+            ("messages", u => u.MessagesSentThisMonth),
+            ("users", u => u.UserCount),
+            ("ai", u => u.EstimatedAiSpendThisMonthUsd),
+            ("whatsAppSpend", u => u.EstimatedWhatsAppSpendThisMonthUsd),
+            ("discovery", u => u.EstimatedLeadDiscoverySpendThisMonthUsd),
+            ("total", u => u.EstimatedTotalSpendThisMonthUsd));
+
+        var pageItems = sorted.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToList();
+        return new PagedResult<PlatformTenantUsageDto>(pageItems, sorted.Count, query.Page, query.PageSize);
+    }
+
+    private async Task<List<PlatformTenantUsageDto>> BuildItemsAsync(List<TenantRef> page, CancellationToken cancellationToken)
+    {
         var tenantIds = page.Select(t => t.Id).ToList();
 
         var now = _dateTime.UtcNow;
@@ -161,7 +204,7 @@ public class PlatformUsageService : IPlatformUsageService
                 ToLocal(totalSpend, pricing));
         }).ToList();
 
-        return new PagedResult<PlatformTenantUsageDto>(items, totalCount, query.Page, query.PageSize);
+        return items;
     }
 
     /// <summary>Six decimal places, the same precision TenantChargesService keeps for the tenant's own copy

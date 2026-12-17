@@ -106,7 +106,13 @@ public partial class LogService : ILogService
         }
 
         // Newest first, matching every other paged listing in this codebase (conversations, messages).
-        entries = entries.OrderByDescending(e => e.Timestamp).ToList();
+        // A header click re-orders by that column; rows with equal values stay newest first.
+        entries = entries.OrderByDescending(e => e.Timestamp).ToList()
+            .SortInMemory(request.SortBy, request.SortDir,
+                ("timestamp", e => e.Timestamp),
+                ("level", e => e.Level),
+                ("source", e => e.Module),
+                ("message", e => e.Message));
 
         var totalCount = entries.Count;
         var page = entries

@@ -109,7 +109,16 @@ public class PlatformPaymentService : IPlatformPaymentService
         if (room > 0)
         {
             var rows = await payments
-                .OrderByDescending(x => x.p.PaidAtUtc).ThenBy(x => x.t.Name)
+                // The upcoming charges stay pinned on top; a header click orders the payments received below them.
+                .ApplySort(query, q => q.OrderByDescending(x => x.p.PaidAtUtc).ThenBy(x => x.t.Name), x => x.p.Id,
+                    ("paidAt", x => x.p.PaidAtUtc),
+                    ("processedAt", x => x.p.PaidAtUtc),
+                    ("tenant", x => x.t.Name),
+                    ("kind", x => x.p.Kind),
+                    ("description", x => x.p.PlanName),
+                    ("amount", x => x.p.AmountCents),
+                    ("inr", x => x.p.AmountInr),
+                    ("provider", x => x.p.Provider))
                 .Skip(Math.Max(0, offset - upcoming.Count))
                 .Take(room)
                 .ToListAsync(cancellationToken);

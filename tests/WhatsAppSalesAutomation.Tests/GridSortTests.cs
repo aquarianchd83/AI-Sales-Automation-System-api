@@ -39,4 +39,15 @@ public class GridSortTests
     [Fact]
     public void Unknown_column_falls_back_to_the_default_order() =>
         Assert.Equal(new[] { 3, 2, 1 }, Sort(new PagedRequest { SortBy = "password", SortDir = "asc" }));
+
+    [Fact]
+    public void In_memory_lists_sort_ignoring_case_and_keep_ties_in_their_order()
+    {
+        var rows = new[] { new Row(1, "bina", null), new Row(2, "Asha", null), new Row(3, "ASHA", null) };
+        var asc = rows.SortInMemory("name", "asc", ("name", r => r.Name)).Select(r => r.Id).ToArray();
+        var desc = rows.SortInMemory("name", "desc", ("name", r => r.Name)).Select(r => r.Id).ToArray();
+        Assert.Equal(new[] { 2, 3, 1 }, asc);
+        Assert.Equal(new[] { 1, 2, 3 }, desc);
+        Assert.Equal(new[] { 1, 2, 3 }, rows.SortInMemory("password", "asc", ("name", r => r.Name)).Select(r => r.Id).ToArray());
+    }
 }
