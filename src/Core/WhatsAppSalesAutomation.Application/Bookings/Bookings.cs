@@ -140,8 +140,12 @@ public class BookingService : IBookingService
                 from b in bookings
                 join c in _context.Customers.AsNoTracking() on b.CustomerId equals c.Id into customers
                 from c in customers.DefaultIfEmpty()
-                orderby b.CreatedAt descending
                 select new { b.Id, b.CreatedAt, b.Kind, b.Summary, b.ConversationId, b.IsTest, b.Status, b.NewSlotUtc, b.RescheduleReason, b.CustomerEmail, b.ConfirmationStatus, b.ConfirmationNote, Email = c.Email, FirstName = c.FirstName, LastName = c.LastName, Phone = c.PhoneNumberE164 })
+            .ApplySort(query, q => q.OrderByDescending(b => b.CreatedAt), b => b.Id,
+                ("createdAt", b => b.CreatedAt),
+                ("customer", b => (b.FirstName ?? "") + " " + (b.LastName ?? "")),
+                ("kind", b => b.Kind),
+                ("status", b => b.Status))
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .ToListAsync(cancellationToken);

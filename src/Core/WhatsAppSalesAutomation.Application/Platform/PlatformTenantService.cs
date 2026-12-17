@@ -90,7 +90,10 @@ public class PlatformTenantService : IPlatformTenantService
         }
 
         var page = await tenants
-            .OrderByDescending(t => t.CreatedAt)
+            .ApplySort(query, q => q.OrderByDescending(t => t.CreatedAt), t => t.Id,
+                ("tenant", t => t.Name),
+                ("status", t => t.Status),
+                ("createdAt", t => t.CreatedAt))
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .Select(t => new { t.Id, t.Name, t.Slug, t.Status, t.CreatedAt, t.TrialEndsAtUtc })
