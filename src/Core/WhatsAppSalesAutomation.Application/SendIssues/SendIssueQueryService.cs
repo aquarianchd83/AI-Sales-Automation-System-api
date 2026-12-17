@@ -7,7 +7,7 @@ using WhatsAppSalesAutomation.Domain.Entities.Platform;
 namespace WhatsAppSalesAutomation.Application.SendIssues;
 
 /// <summary><paramref name="State"/>: open (default), resolved or all. <paramref name="From"/> and <paramref name="To"/> filter on last seen, UTC.</summary>
-public record SendIssueQuery(Guid? TenantId, string? Code, string? State, DateTime? From, DateTime? To, string? Search, int Page = 1, int PageSize = 50);
+public record SendIssueQuery(Guid? TenantId, string? Code, string? State, DateTime? From, DateTime? To, string? Search, int Page = 1, int PageSize = 50, string? SortBy = null, string? SortDir = null);
 
 public record SendIssueDto(
     Guid Id,
@@ -61,7 +61,12 @@ public class SendIssueQueryService : ISendIssueQueryService
         var size = Math.Clamp(q.PageSize <= 0 ? 50 : q.PageSize, 1, MaxPageSize);
         var filtered = Filter(q);
 
-        var rows = await filtered.OrderByDescending(i => i.LastSeenUtc).ThenBy(i => i.Id)
+        var rows = await filtered
+            .ApplySort(q.SortBy, q.SortDir, o => o.OrderByDescending(i => i.LastSeenUtc).ThenBy(i => i.Id), i => i.Id,
+                ("lastSeen", i => i.LastSeenUtc),
+                ("tenant", i => _context.Tenants.IgnoreQueryFilters().Where(t => t.Id == i.TenantId).Select(t => t.Name).FirstOrDefault()),
+                ("problem", i => i.Code),
+                ("state", i => i.ResolvedAtUtc != null))
             .Skip((page - 1) * size).Take(size).ToListAsync(cancellationToken);
 
         var tenantIds = rows.Select(r => r.TenantId).Distinct().ToList();

@@ -26,11 +26,11 @@ public class PlatformSendIssuesController : ControllerBase
     [HttpGet]
     public async Task<ActionResult<PagedResult<SendIssueDto>>> GetPaged([FromQuery] Guid? tenantId, [FromQuery] string? code, [FromQuery] string? state,
         [FromQuery] DateTime? from, [FromQuery] DateTime? to, [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 50,
-        CancellationToken cancellationToken = default)
+        [FromQuery] string? sortBy = null, [FromQuery] string? sortDir = null, CancellationToken cancellationToken = default)
         => Ok(await _issues.GetPagedAsync(new SendIssueQuery(tenantId, code, state,
             from is { } f ? DateTime.SpecifyKind(f, DateTimeKind.Utc) : null,
             to is { } t ? DateTime.SpecifyKind(t, DateTimeKind.Utc) : null,
-            search, page, pageSize), cancellationToken));
+            search, page, pageSize, sortBy, sortDir), cancellationToken));
 
     [HttpGet("summary")]
     public async Task<ActionResult<SendIssueSummaryDto>> GetSummary([FromQuery] Guid? tenantId, CancellationToken cancellationToken)

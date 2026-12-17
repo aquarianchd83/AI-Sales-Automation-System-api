@@ -52,7 +52,11 @@ public class PlatformAuditService : IPlatformAuditService
         // Left join, not Include - PlatformAuditLogEntry has no navigation property to Tenant (it
         // isn't ITenantOwned, so wiring one up would be solely for this display convenience).
         var items = await entries
-            .OrderByDescending(e => e.CreatedAt)
+            .ApplySort(query, q => q.OrderByDescending(e => e.CreatedAt), e => e.Id,
+                ("createdAt", e => e.CreatedAt),
+                ("actor", e => e.ActorEmail),
+                ("action", e => e.Action),
+                ("target", e => _context.Tenants.IgnoreQueryFilters().Where(t => t.Id == e.TargetTenantId).Select(t => t.Name).FirstOrDefault()))
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .GroupJoin(_context.Tenants.IgnoreQueryFilters(), e => e.TargetTenantId, t => (Guid?)t.Id, (e, tenants) => new { e, tenants })

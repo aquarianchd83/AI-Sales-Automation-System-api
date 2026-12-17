@@ -86,7 +86,12 @@ public sealed class AuditLogService : IAuditLogService
         if (query.To is { } t) logs = logs.Where(a => a.PerformedAt <= t);
 
         var rows = await logs
-            .OrderByDescending(a => a.PerformedAt).ThenByDescending(a => a.Id)
+            .ApplySort(query, q => q.OrderByDescending(a => a.PerformedAt).ThenByDescending(a => a.Id), a => a.Id,
+                ("performedAt", a => a.PerformedAt),
+                // The name is looked up for the page afterwards, so sorting by it asks the users table directly.
+                ("performedBy", a => _context.Users.Where(u => u.Id == a.PerformedBy).Select(u => u.FullName).FirstOrDefault()),
+                ("entity", a => a.EntityName),
+                ("action", a => a.Action))
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .ToListAsync(cancellationToken);

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using WhatsAppSalesAutomation.Application.Common.Models;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
 using WhatsAppSalesAutomation.Domain.Enums;
 
@@ -41,7 +42,7 @@ public record DeliveryHistoryDto(string Status, IReadOnlyList<DeliveryHistoryEve
 
 public record DeliveryTrackingCampaignOptionDto(Guid Id, string Name);
 
-public record DeliveryTrackingQuery(Guid? TenantId, Guid? CampaignId, string? Status, DateTime? FromUtc, DateTime? ToUtc, string? Search, int Page = 1, int PageSize = 50, string? Source = null)
+public record DeliveryTrackingQuery(Guid? TenantId, Guid? CampaignId, string? Status, DateTime? FromUtc, DateTime? ToUtc, string? Search, int Page = 1, int PageSize = 50, string? Source = null, string? SortBy = null, string? SortDir = null)
 {
     /// <summary>True for messages the platform sent from its own WhatsApp number (notices, admin chat), false for tenants' campaign messages.</summary>
     public bool IsPlatform => string.Equals(Source, "platform", StringComparison.OrdinalIgnoreCase) || IsTest;
@@ -185,7 +186,16 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
 
         var query = Messages(q, applyStatus: true);
         var total = await query.CountAsync(cancellationToken);
-        var rows = await query.OrderByDescending(m => m.CreatedAt).Skip((page - 1) * size).Take(size)
+        var rows = await query
+            .ApplySort(q.SortBy, q.SortDir, o => o.OrderByDescending(m => m.CreatedAt), m => m.Id,
+                ("time", m => m.CreatedAt),
+                ("tenant", m => _context.Tenants.IgnoreQueryFilters().Where(t => t.Id == m.TenantId).Select(t => t.Name).FirstOrDefault()),
+                ("campaign", m => _context.CampaignCustomers.IgnoreQueryFilters().Where(cc => cc.Id == m.CampaignCustomerId)
+                    .Select(cc => _context.Campaigns.IgnoreQueryFilters().Where(c => c.Id == cc.CampaignId).Select(c => c.Name).FirstOrDefault()).FirstOrDefault()),
+                ("customer", m => _context.Customers.IgnoreQueryFilters().Where(c => c.Id == m.CustomerId).Select(c => c.FirstName + " " + c.LastName).FirstOrDefault()),
+                ("message", m => m.TemplateName),
+                ("status", m => m.Status))
+            .Skip((page - 1) * size).Take(size)
             .Select(m => new
             {
                 m.Id, m.TenantId, m.CustomerId, m.CampaignCustomerId, m.CampaignStepNumber, m.TemplateName, m.Status, m.FailureReason,
@@ -258,7 +268,15 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
     {
         var query = PlatformMessages(q, applyStatus: true);
         var total = await query.CountAsync(cancellationToken);
-        var rows = await query.OrderByDescending(m => m.SentAtUtc).Skip((page - 1) * size).Take(size)
+        var rows = await query
+            .ApplySort(q.SortBy, q.SortDir, o => o.OrderByDescending(m => m.SentAtUtc), m => m.Id,
+                ("time", m => m.SentAtUtc),
+                ("tenant", m => _context.Tenants.IgnoreQueryFilters().Where(t => t.Id == (m.IsTest ? m.TestTenantId : m.Conversation!.TenantId)).Select(t => t.Name).FirstOrDefault()),
+                ("campaign", m => _context.Tenants.IgnoreQueryFilters().Where(t => t.Id == (m.IsTest ? m.TestTenantId : m.Conversation!.TenantId)).Select(t => t.Name).FirstOrDefault()),
+                ("customer", m => m.Conversation!.ContactName ?? m.Conversation.PhoneE164),
+                ("message", m => m.TemplateName),
+                ("status", m => m.Status))
+            .Skip((page - 1) * size).Take(size)
             .Select(m => new
             {
                 m.Id, m.TemplateName, m.Status, m.ErrorMessage, m.WhatsAppMessageId, m.SentAtUtc, m.SentByEmail, m.TestSource,
@@ -315,7 +333,14 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
     {
         var query = NotSent(q);
         var total = await query.CountAsync(cancellationToken);
-        var rows = await query.OrderByDescending(cc => cc.CreatedAt).Skip((page - 1) * size).Take(size)
+        var rows = await query
+            .ApplySort(q.SortBy, q.SortDir, o => o.OrderByDescending(cc => cc.CreatedAt), cc => cc.Id,
+                ("time", cc => cc.CreatedAt),
+                ("tenant", cc => _context.Tenants.IgnoreQueryFilters().Where(t => t.Id == cc.TenantId).Select(t => t.Name).FirstOrDefault()),
+                ("campaign", cc => _context.Campaigns.IgnoreQueryFilters().Where(c => c.Id == cc.CampaignId).Select(c => c.Name).FirstOrDefault()),
+                ("customer", cc => _context.Customers.IgnoreQueryFilters().Where(c => c.Id == cc.CustomerId).Select(c => c.FirstName + " " + c.LastName).FirstOrDefault()),
+                ("status", cc => cc.Status))
+            .Skip((page - 1) * size).Take(size)
             .Select(cc => new { cc.Id, cc.TenantId, cc.CampaignId, cc.CustomerId, cc.Status, cc.StoppedReason, cc.CreatedAt })
             .ToListAsync(cancellationToken);
 

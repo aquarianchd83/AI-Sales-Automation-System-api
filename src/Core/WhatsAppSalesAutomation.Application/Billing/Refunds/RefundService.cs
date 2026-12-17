@@ -137,7 +137,12 @@ public class RefundService : IRefundService
             requests = requests.Where(r => r.TenantId == tenantId);
 
         var page = await requests
-            .OrderByDescending(r => r.CreatedAt)
+            .ApplySort(query, q => q.OrderByDescending(r => r.CreatedAt), r => r.Id,
+                ("tenant", r => _context.Tenants.IgnoreQueryFilters().Where(t => t.Id == r.TenantId).Select(t => t.Name).FirstOrDefault()),
+                ("reason", r => r.Reason),
+                ("amount", r => r.EligibleAmountCents),
+                ("asked", r => r.CreatedAt),
+                ("status", r => r.Status))
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .ToListAsync(cancellationToken);
