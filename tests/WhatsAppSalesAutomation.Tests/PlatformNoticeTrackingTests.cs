@@ -90,6 +90,14 @@ public sealed class PlatformNoticeTrackingTests : IDisposable
     }
 
     [Fact]
+    public void Recipient_not_in_the_allowed_list_is_explained_as_a_test_mode_limit_not_a_locked_account()
+    {
+        var reason = DeliveryFailureReasons.Explain("131030");
+        Assert.Contains("allowed recipients", reason);
+        Assert.DoesNotContain("locked", reason);
+    }
+
+    [Fact]
     public void Window_closed_text_is_explained_as_131047()
     {
         var r = PlatformDeliveryTrackingService.DescribePlatform(MessageStatus.Failed, "The 24-hour window had closed, so WhatsApp did not deliver the free text.", "wamid.x");
