@@ -22,7 +22,13 @@ public record CampaignDto(
     DateTime CreatedAt,
     DateTime? RetiredAt = null,
     string? RetiredReason = null,
-    CampaignReadinessDto? Readiness = null);
+    CampaignReadinessDto? Readiness = null,
+    CampaignSuccessDto? Success = null);
+
+/// <summary>How well a campaign is doing, counting follow-ups: <paramref name="ReachedCount"/> customers have been messaged at least once,
+/// <paramref name="RepliedCount"/> of them replied, and <paramref name="RepliedAfterFollowUpCount"/> of those replied after a follow-up went out
+/// (not to the first message). <paramref name="Percent"/> is replied / reached, whole percent; null while nobody has been messaged yet.</summary>
+public record CampaignSuccessDto(int ReachedCount, int RepliedCount, int RepliedAfterFollowUpCount, int? Percent);
 
 /// <summary>Why the campaign is being retired - required, at most <see cref="Max"/> characters.</summary>
 public record RetireCampaignRequest(string Reason)
