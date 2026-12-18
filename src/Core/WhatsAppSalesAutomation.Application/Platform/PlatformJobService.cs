@@ -63,10 +63,14 @@ public class PlatformJobService : IPlatformJobService
 
         var page = await rows
             // Failing first, then by tenant, then by job type - an operator opens this screen looking
-            // for what is broken, not for alphabetical order.
-            .OrderByDescending(r => r.Schedule.ConsecutiveFailureCount)
-            .ThenBy(r => r.Tenant.Name)
-            .ThenBy(r => r.Schedule.JobType)
+            // for what is broken, not for alphabetical order. A header click overrides that order.
+            .ApplySort(query, o => o.OrderByDescending(r => r.Schedule.ConsecutiveFailureCount).ThenBy(r => r.Tenant.Name).ThenBy(r => r.Schedule.JobType),
+                r => r.Schedule.Id,
+                ("tenant", r => r.Tenant.Name),
+                ("job", r => r.Schedule.JobType),
+                ("schedule", r => r.Schedule.CronExpression),
+                ("state", r => r.Schedule.ConsecutiveFailureCount),
+                ("lastRun", r => r.Schedule.LastRunAtUtc))
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .ToListAsync(cancellationToken);

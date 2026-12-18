@@ -166,7 +166,14 @@ public class CreditPayerService : ICreditPayerService
         if (query.QuotaType is { } type)
             rows = rows.Where(e => e.QuotaType == type);
 
-        var page = await rows.OrderByDescending(e => e.OccurredAtUtc).ThenByDescending(e => e.CreatedAt)
+        var page = await rows
+            .ApplySort(query, o => o.OrderByDescending(e => e.OccurredAtUtc).ThenByDescending(e => e.CreatedAt), e => e.Id,
+                ("occurredAt", e => e.OccurredAtUtc),
+                ("type", e => e.EntryType),
+                ("units", e => e.UnitsDelta),
+                ("balance", e => e.BalanceAfter),
+                ("tenant", e => _context.Tenants.IgnoreQueryFilters().Where(t => t.Id == e.TenantId).Select(t => t.Name).FirstOrDefault()),
+                ("note", e => e.Note))
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .ToListAsync(cancellationToken);
         var total = await rows.CountForPageAsync(query.Page, query.PageSize, page.Count, cancellationToken);
@@ -195,7 +202,14 @@ public class CreditPayerService : ICreditPayerService
             rows = rows.Where(u => (u.Description != null && u.Description.Contains(term)) || matching.Contains(u.TenantId));
         }
 
-        var page = await rows.OrderByDescending(u => u.OccurredAtUtc).ThenByDescending(u => u.CreatedAt)
+        var page = await rows
+            .ApplySort(query, o => o.OrderByDescending(u => u.OccurredAtUtc).ThenByDescending(u => u.CreatedAt), u => u.Id,
+                ("occurredAt", u => u.OccurredAtUtc),
+                ("tenant", u => _context.Tenants.IgnoreQueryFilters().Where(t => t.Id == u.TenantId).Select(t => t.Name).FirstOrDefault()),
+                ("scenario", u => u.Scenario),
+                ("units", u => u.Units),
+                ("paidBy", u => u.ChargedTo),
+                ("status", u => u.Status))
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .ToListAsync(cancellationToken);
         var total = await rows.CountForPageAsync(query.Page, query.PageSize, page.Count, cancellationToken);

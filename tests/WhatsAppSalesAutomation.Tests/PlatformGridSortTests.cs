@@ -1,4 +1,7 @@
+using WhatsAppSalesAutomation.Application.Credits;
 using WhatsAppSalesAutomation.Application.ErrorLogs;
+using WhatsAppSalesAutomation.Application.Quota;
+using WhatsAppSalesAutomation.Domain.Entities.Billing;
 using WhatsAppSalesAutomation.Application.Platform;
 using WhatsAppSalesAutomation.Application.SendIssues;
 using WhatsAppSalesAutomation.Domain.Entities.Campaigns;
@@ -107,6 +110,28 @@ public sealed class PlatformGridSortTests : IDisposable
         Assert.Equal(2, (await Customers("tenant", "asc")).Length);
         Assert.Equal(2, (await Customers("status", "desc")).Length);
         Assert.Equal(2, (await Customers("nonsense", "asc")).Length);
+    }
+
+    [Fact]
+    public async Task Platform_credit_wallet_ledger_and_usage_sort_by_tenant_name_and_units()
+    {
+        var now = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        _h.Db.PlatformCreditEntries.AddRange(
+            new PlatformCreditEntry { QuotaType = QuotaType.Credits, EntryType = PlatformCreditEntryType.Consumption, UnitsDelta = -5, BalanceAfter = 95, OperationKey = "k1", TenantId = _zeta.Id, OccurredAtUtc = now },
+            new PlatformCreditEntry { QuotaType = QuotaType.Credits, EntryType = PlatformCreditEntryType.Consumption, UnitsDelta = -2, BalanceAfter = 93, OperationKey = "k2", TenantId = _acme.Id, OccurredAtUtc = now.AddMinutes(1) });
+        _h.Db.CreditUsages.AddRange(
+            new CreditUsage { TenantId = _zeta.Id, QuotaType = QuotaType.Credits, Units = 5, OperationKey = "u1", OccurredAtUtc = now },
+            new CreditUsage { TenantId = _acme.Id, QuotaType = QuotaType.Credits, Units = 2, OperationKey = "u2", OccurredAtUtc = now.AddMinutes(1) });
+        await _h.Db.SaveChangesAsync();
+        var service = new CreditPayerService(_h.Db, _h.Clock, new QuotaLedgerService(_h.Db, _h.Clock));
+
+        var ledger = await service.GetWalletLedgerAsync(new PlatformCreditEntryQuery { SortBy = "tenant", SortDir = "asc" });
+        var usageDesc = await service.GetUsageAsync(new CreditUsageQuery { SortBy = "units", SortDir = "desc" });
+        var usageByTenant = await service.GetUsageAsync(new CreditUsageQuery { SortBy = "tenant", SortDir = "asc" });
+
+        Assert.Equal(new[] { "Acme", "Zeta" }, ledger.Items.Select(i => i.TenantName).ToArray());
+        Assert.Equal(new[] { 5m, 2m }, usageDesc.Items.Select(i => i.Units).ToArray());
+        Assert.Equal(new[] { "Acme", "Zeta" }, usageByTenant.Items.Select(i => i.TenantName).ToArray());
     }
 
     private static Customer Customer(string name, string phone) => new()
