@@ -62,6 +62,10 @@ public interface IPlatformDeliveryTrackingService
     /// <summary>The status steps of one message (Queued, Sent, Delivered, Read, Failed) with their times, or null when it does not exist.
     /// <paramref name="platform"/> looks the message up among the platform's own notices and chat messages instead of campaign messages.</summary>
     Task<DeliveryHistoryDto?> HistoryAsync(Guid messageId, bool platform, CancellationToken cancellationToken);
+
+    /// <summary>Permanently removes one outbound message record (and with it its tracking row). Returns false when it does not exist.
+    /// <paramref name="platform"/> looks among the platform's own notices and chat messages instead of campaign messages.</summary>
+    Task<bool> DeleteAsync(Guid messageId, bool platform, CancellationToken cancellationToken);
 }
 
 /// <summary>Meta's error codes (stored on the message as "[code] detail") in plain words.</summary>
@@ -423,6 +427,28 @@ public class PlatformDeliveryTrackingService : IPlatformDeliveryTrackingService
         var (_, why, _, errCode, rawReason) = Describe(m.Status, m.FailureReason, m.NextAttemptAt, m.SentAt);
         var failed = m.Status == MessageStatus.Failed ? m.UpdatedAt ?? m.CreatedAt : (DateTime?)null;
         return BuildHistory(m.Status, m.CreatedAt, m.SentAt, m.DeliveredAt, m.ReadAt, failed, FailureNote(why, errCode, rawReason));
+    }
+
+    public async Task<bool> DeleteAsync(Guid messageId, bool platform, CancellationToken cancellationToken)
+    {
+        if (platform)
+        {
+            var p = await _context.PlatformConversationMessages
+                .FirstOrDefaultAsync(m => m.Id == messageId && m.Direction == MessageDirection.Outbound, cancellationToken);
+            if (p is null)
+                return false;
+            _context.PlatformConversationMessages.Remove(p);
+        }
+        else
+        {
+            var m = await _context.Messages.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(x => x.Id == messageId && x.Direction == MessageDirection.Outbound && x.CampaignCustomerId != null, cancellationToken);
+            if (m is null)
+                return false;
+            _context.Messages.Remove(m);
+        }
+        await _context.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
     private static string? FailureNote(string? reason, string? code, string? raw)

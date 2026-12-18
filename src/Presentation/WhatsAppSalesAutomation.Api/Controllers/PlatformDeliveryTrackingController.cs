@@ -45,4 +45,12 @@ public class PlatformDeliveryTrackingController : ControllerBase
         var history = await _tracking.HistoryAsync(id, string.Equals(source, "platform", StringComparison.OrdinalIgnoreCase), cancellationToken);
         return history is null ? NotFound() : Ok(history);
     }
+
+    /// <summary>Deletes one message record from Delivery Tracking. <paramref name="source"/> "platform" or "test" looks among the platform's own messages.</summary>
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, [FromQuery] string? source = null, CancellationToken cancellationToken = default)
+    {
+        var platform = string.Equals(source, "platform", StringComparison.OrdinalIgnoreCase) || string.Equals(source, "test", StringComparison.OrdinalIgnoreCase);
+        return await _tracking.DeleteAsync(id, platform, cancellationToken) ? NoContent() : NotFound();
+    }
 }
