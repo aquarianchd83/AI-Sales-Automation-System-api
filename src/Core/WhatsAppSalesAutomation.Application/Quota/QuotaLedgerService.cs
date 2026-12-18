@@ -403,7 +403,13 @@ public class QuotaLedgerService : IQuotaLedgerService
         }
 
         var items = await entries
-            .OrderByDescending(e => e.OccurredAtUtc).ThenByDescending(e => e.CreatedAt)
+            .ApplySort(query, o => o.OrderByDescending(e => e.OccurredAtUtc).ThenByDescending(e => e.CreatedAt), e => e.Id,
+                ("when", e => e.OccurredAtUtc),
+                ("feature", e => e.Feature),
+                ("what", e => e.EntryType),
+                ("units", e => e.UnitsDelta),
+                ("balance", e => e.BalanceAfter),
+                ("note", e => e.Note))
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .Select(e => new QuotaLedgerEntryDto(

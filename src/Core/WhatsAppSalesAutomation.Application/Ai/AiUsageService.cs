@@ -161,7 +161,12 @@ public class AiUsageService : IAiUsageService
             rows = rows.Where(t => t.Status == status);
 
         var items = await rows
-            .OrderByDescending(t => t.RequestedAtUtc)
+            .ApplySort(query, o => o.OrderByDescending(t => t.RequestedAtUtc), t => t.Id,
+                ("when", t => t.RequestedAtUtc),
+                ("source", t => t.Source),
+                ("status", t => t.Status),
+                ("credits", t => t.CreditsConsumed),
+                ("balance", t => t.CreditsAfter))
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .Select(t => new AiTransactionDto(
