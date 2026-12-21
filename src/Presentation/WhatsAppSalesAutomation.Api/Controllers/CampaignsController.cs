@@ -170,6 +170,11 @@ public class CampaignsController : ControllerBase
     public async Task<ActionResult<SendRunResult>> ForceNextStep(Guid id, [FromBody] ForceNextStepRequest? request, CancellationToken cancellationToken)
         => Ok(await _sendService.ForceNextStepAsync(id, request?.CustomerIds, cancellationToken));
 
+    /// <summary>Sends the message this customer last received once more, without moving them in the pipeline.</summary>
+    [HttpPost("{id:guid}/customers/{customerId:guid}/resend-last-message")]
+    public async Task<ActionResult<SendRunResult>> ResendLastMessage(Guid id, Guid customerId, CancellationToken cancellationToken)
+        => Ok(await _sendService.ResendLastMessageAsync(id, customerId, cancellationToken));
+
     /// <summary>Manually retries one Failed message, regardless of how many times it already failed.</summary>
     [HttpPost("{id:guid}/messages/{messageId:guid}/retry")]
     public async Task<ActionResult<CampaignMessageRetryResultDto>> RetryMessage(Guid id, Guid messageId, CancellationToken cancellationToken)

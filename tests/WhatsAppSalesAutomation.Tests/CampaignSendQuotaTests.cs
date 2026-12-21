@@ -313,6 +313,55 @@ public sealed class CampaignSendQuotaTests : IDisposable
             () => _sender.ForceNextStepAsync(_campaign.Id, null));
     }
 
+    [Fact]
+    public async Task Resending_the_last_message_sends_it_again_without_moving_the_customer()
+    {
+        Seed(TemplateCategory.Marketing, customers: 1);
+        await Fund(5);
+        var cc = await _db.CampaignCustomers.SingleAsync();
+        await _sender.ForceNextStepAsync(_campaign.Id, null);
+        cc = await _db.CampaignCustomers.SingleAsync();
+        var due = _clock.UtcNow.AddDays(3);
+        cc.Status = CampaignCustomerStatus.AwaitingResponse;
+        cc.NextFollowUpDueAt = due;
+        await _db.SaveChangesAsync();
+
+        var result = await _sender.ResendLastMessageAsync(_campaign.Id, cc.CustomerId);
+
+        Assert.Equal(1, result.Sent);
+        Assert.Equal(2, await _db.Messages.CountAsync());
+        var after = await _db.CampaignCustomers.SingleAsync();
+        Assert.Equal(CampaignCustomerStatus.AwaitingResponse, after.Status);
+        Assert.Equal(0, after.CurrentStepNumber);
+        Assert.Equal(due, after.NextFollowUpDueAt);
+    }
+
+    [Fact]
+    public async Task Resending_before_any_message_was_sent_says_why_in_plain_words()
+    {
+        Seed(TemplateCategory.Marketing, customers: 1);
+        await Fund(5);
+        var cc = await _db.CampaignCustomers.SingleAsync();
+
+        var result = await _sender.ResendLastMessageAsync(_campaign.Id, cc.CustomerId);
+
+        Assert.Equal(1, result.Skipped);
+        Assert.Contains("not been sent any message", Assert.Single(result.Reasons));
+        Assert.Empty(await _db.Messages.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Resending_is_refused_unless_the_campaign_is_running()
+    {
+        Seed(TemplateCategory.Marketing, customers: 1);
+        _campaign.Status = CampaignStatus.Paused;
+        await _db.SaveChangesAsync();
+        var cc = await _db.CampaignCustomers.SingleAsync();
+
+        await Assert.ThrowsAsync<WhatsAppSalesAutomation.Application.Common.Exceptions.ConflictException>(
+            () => _sender.ResendLastMessageAsync(_campaign.Id, cc.CustomerId));
+    }
+
     private async Task SetAudienceState(CampaignCustomerStatus status)
     {
         foreach (var cc in await _db.CampaignCustomers.ToListAsync())
