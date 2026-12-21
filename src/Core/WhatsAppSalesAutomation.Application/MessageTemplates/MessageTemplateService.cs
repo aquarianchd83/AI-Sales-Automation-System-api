@@ -338,7 +338,7 @@ public class MessageTemplateService : IMessageTemplateService
                 return 0;
 
             var current = await GetCurrentAccountIdAsync(cancellationToken);
-            var (_, _, updated, _) = await PullFromMetaAsync(list.Templates, null, current, cancellationToken);
+            var (_, _, updated, _, _) = await PullFromMetaAsync(list.Templates, null, current, cancellationToken);
             return updated;
         }
         catch (OperationCanceledException)
@@ -425,16 +425,16 @@ public class MessageTemplateService : IMessageTemplateService
             }
         }
 
-        var (remoteCount, matchedCount, statusUpdatedCount, unmatched) = readBackError is not null
-            ? (0, 0, 0, (IReadOnlyList<string>)Array.Empty<string>())
-            : await PullFromMetaAsync(remote, onlyTemplateId, current, cancellationToken);
+        var (remoteCount, matchedCount, statusUpdatedCount, unmatched, importedCount) = readBackError is not null
+            ? (0, 0, 0, (IReadOnlyList<string>)Array.Empty<string>(), 0)
+            : await PullFromMetaAsync(remote, onlyTemplateId, current, cancellationToken, importMissing: copyFromOtherAccounts);
 
         await StampCurrentAccountAsync(onlyTemplateId, current, cancellationToken);
 
         return new TemplateSyncResultDto(
             pushCandidateCount, createdCount, updatedContentCount, pushFailures,
             remoteCount, matchedCount, statusUpdatedCount, unmatched,
-            missing, true, null, readBackError is null ? null : $"Sent to WhatsApp, but its review status could not be read back: {readBackError}");
+            missing, true, null, readBackError is null ? null : $"Sent to WhatsApp, but its review status could not be read back: {readBackError}", importedCount);
     }
 
     /// <summary>After a sync, every template that is on Meta is on the connected account (the ones it does not hold were reset to "not on
@@ -632,11 +632,11 @@ public class MessageTemplateService : IMessageTemplateService
     /// <paramref name="onlyTemplateId"/> narrows local matching to a single template for SyncOneAsync -
     /// the remote list is still fetched in full (Meta has no single-template-by-name lookup that's
     /// cheaper than the list call), but only that one row can be updated locally.</summary>
-    private async Task<(int RemoteCount, int MatchedCount, int StatusUpdatedCount, IReadOnlyList<string> Unmatched)> PullFromMetaAsync(
-        IReadOnlyList<WhatsAppRemoteTemplate> remoteTemplates, Guid? onlyTemplateId, string? current, CancellationToken cancellationToken)
+    private async Task<(int RemoteCount, int MatchedCount, int StatusUpdatedCount, IReadOnlyList<string> Unmatched, int ImportedCount)> PullFromMetaAsync(
+        IReadOnlyList<WhatsAppRemoteTemplate> remoteTemplates, Guid? onlyTemplateId, string? current, CancellationToken cancellationToken, bool importMissing = false)
     {
         if (remoteTemplates.Count == 0)
-            return (0, 0, 0, Array.Empty<string>());
+            return (0, 0, 0, Array.Empty<string>(), 0);
 
         var localQuery = InScope(_context.MessageTemplates, current);
         if (onlyTemplateId is { } id)
@@ -650,6 +650,7 @@ public class MessageTemplateService : IMessageTemplateService
         var localByKey = localTemplates.ToDictionary(t => (t.WhatsAppTemplateName, t.Language), TupleKeyComparer.Instance);
 
         var matchedCount = 0;
+        var importedCount = 0;
         var statusUpdatedCount = 0;
         var unmatched = new List<string>();
         var anyChange = false;
@@ -660,7 +661,18 @@ public class MessageTemplateService : IMessageTemplateService
         {
             if (!localByKey.TryGetValue((remote.Name, remote.Language), out var local))
             {
-                unmatched.Add(remote.Name);
+                // Only a person pressing Sync all brings in what the connected account already holds (the "Sync" on one row never does). Without the
+                // account id the template could not be tied to the account, so it is only reported.
+                if (importMissing && onlyTemplateId is null && current is not null && !string.IsNullOrWhiteSpace(remote.Name) && !string.IsNullOrWhiteSpace(remote.Language))
+                {
+                    var imported = ImportFromMeta(remote, current);
+                    _context.MessageTemplates.Add(imported);
+                    localByKey[(remote.Name, remote.Language)] = imported;
+                    importedCount++;
+                    anyChange = true;
+                }
+                else
+                    unmatched.Add(remote.Name);
                 continue;
             }
 
@@ -729,7 +741,30 @@ public class MessageTemplateService : IMessageTemplateService
         foreach (var (template, metaBody) in textMismatches)
             await NotifyTextMismatchAsync(template, metaBody, cancellationToken);
 
-        return (remoteTemplates.Count, matchedCount, statusUpdatedCount, unmatched);
+        return (remoteTemplates.Count, matchedCount, statusUpdatedCount, unmatched, importedCount);
+    }
+
+    /// <summary>A template the connected account already holds on WhatsApp but this app does not have yet. It is created here as the
+    /// account's own template, with WhatsApp's id, status, category and text, so it can be picked for a campaign or a test message. The
+    /// text is taken as WhatsApp holds it; the numbered values {{1}} to {{3}} become first name, last name and phone number, the same way
+    /// they are filled in when sending. Its status is applied by the normal status step that follows.</summary>
+    private static MessageTemplate ImportFromMeta(WhatsAppRemoteTemplate remote, string account)
+    {
+        var body = remote.BodyText ?? string.Empty;
+        body = body.Replace("{{1}}", "{{FirstName}}").Replace("{{2}}", "{{LastName}}").Replace("{{3}}", "{{PhoneNumber}}");
+        return new MessageTemplate
+        {
+            Name = remote.Name,
+            WhatsAppTemplateName = remote.Name,
+            Language = remote.Language,
+            Category = MapRemoteCategory(remote.Category) ?? TemplateCategory.Marketing,
+            BodyText = body,
+            LastPushedBodyText = body,
+            MetaTemplateId = remote.Id,
+            WhatsAppBusinessAccountId = account,
+            WhatsAppTemplateStatus = WhatsAppTemplateStatus.Pending,
+            IsActive = true,
+        };
     }
 
     private static string NormalizeBody(string text) => text.Replace("\r\n", "\n").Trim();

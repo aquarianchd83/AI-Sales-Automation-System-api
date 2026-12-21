@@ -133,6 +133,36 @@ public sealed class MessageTemplateAccountFilterTests : IDisposable
         Assert.Equal("o1", rows[1].MetaTemplateId);
     }
 
+    [Fact]
+    public async Task Sync_all_imports_templates_the_connected_account_holds_but_the_app_does_not()
+    {
+        var list = new WhatsAppTemplateList(new[]
+        {
+            new WhatsAppRemoteTemplate("r1", "follow_1", "en", "APPROVED", "MARKETING", null, "Hi {{1}}, hello"),
+        }, true);
+
+        var result = await Service(list).SyncWithMetaAsync(copyFromOtherAccounts: true);
+
+        var row = await _db.MessageTemplates.SingleAsync();
+        Assert.Equal(1, result.ImportedCount);
+        Assert.Equal("follow_1", row.WhatsAppTemplateName);
+        Assert.Equal(Current, row.WhatsAppBusinessAccountId);
+        Assert.Equal("r1", row.MetaTemplateId);
+        Assert.Equal("Hi {{FirstName}}, hello", row.BodyText);
+        Assert.Equal(WhatsAppTemplateStatus.Approved, row.WhatsAppTemplateStatus);
+    }
+
+    [Fact]
+    public async Task The_hourly_sync_never_imports_templates()
+    {
+        var list = new WhatsAppTemplateList(new[] { new WhatsAppRemoteTemplate("r1", "follow_1", "en", "APPROVED", "MARKETING") }, true);
+
+        var result = await Service(list).SyncWithMetaAsync();
+
+        Assert.Equal(0, result.ImportedCount);
+        Assert.Empty(await _db.MessageTemplates.ToListAsync());
+    }
+
     private sealed class Ambient : ITenantContext
     {
         private readonly Guid _id;
