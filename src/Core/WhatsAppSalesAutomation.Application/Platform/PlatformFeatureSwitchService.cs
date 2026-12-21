@@ -23,7 +23,7 @@ public record TestMessagePanelSwitchDto(bool Enabled, DateTime? UpdatedAtUtc);
 
 /// <summary>
 /// The platform admin's switch for the tenants' "Send a test message" panel. On, tenants can send test messages from WhatsApp Settings; off, the
-/// panel is hidden and the API refuses the send. On unless a row says otherwise. Stored in the AppSettings table (no schema change).
+/// panel is hidden and the API refuses the send. Off unless a row says otherwise. Stored in the AppSettings table (no schema change).
 /// </summary>
 public static class TestMessagePanelSwitch
 {
@@ -35,7 +35,7 @@ public static class TestMessagePanelSwitch
     public const string OffMessage = "Sending test messages is switched off right now, so nothing was sent.";
 
     public static bool IsEnabled(IConfiguration? configuration)
-        => !string.Equals(configuration?[Key], "false", StringComparison.OrdinalIgnoreCase);
+        => string.Equals(configuration?[Key], "true", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -152,12 +152,11 @@ public class PlatformFeatureSwitchService : IPlatformFeatureSwitchService
     public async Task<TestMessagePanelSwitchDto> SetTestMessagePanelAsync(bool enabled, Guid? updatedByUserId, CancellationToken cancellationToken = default)
     {
         var now = _dateTime.UtcNow;
-        var rows = new Dictionary<string, string?>();
-        if (!enabled)
+        var rows = new Dictionary<string, string?>
         {
-            rows[TestMessagePanelSwitch.Key] = "false";
-            rows[TestMessagePanelSwitch.UpdatedKey] = now.ToString("O");
-        }
+            [TestMessagePanelSwitch.Key] = enabled ? "true" : "false",
+            [TestMessagePanelSwitch.UpdatedKey] = now.ToString("O"),
+        };
 
         await _store.ReplacePrefixesAsync(rows, new[] { TestMessagePanelSwitch.KeyPrefix }, updatedByUserId, cancellationToken);
         return new TestMessagePanelSwitchDto(enabled, now);
