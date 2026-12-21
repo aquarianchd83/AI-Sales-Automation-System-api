@@ -747,11 +747,12 @@ public class MessageTemplateService : IMessageTemplateService
     /// <summary>A template the connected account already holds on WhatsApp but this app does not have yet. It is created here as the
     /// account's own template, with WhatsApp's id, status, category and text, so it can be picked for a campaign or a test message. The
     /// text is taken as WhatsApp holds it; the numbered values {{1}} to {{3}} become first name, last name and phone number, the same way
-    /// they are filled in when sending. Its status is applied by the normal status step that follows.</summary>
+    /// they are filled in when sending. Status and active flag are taken from WhatsApp too.</summary>
     private static MessageTemplate ImportFromMeta(WhatsAppRemoteTemplate remote, string account)
     {
         var body = remote.BodyText ?? string.Empty;
         body = body.Replace("{{1}}", "{{FirstName}}").Replace("{{2}}", "{{LastName}}").Replace("{{3}}", "{{PhoneNumber}}");
+        var (status, isActive) = MapRemoteStatus(remote.Status);
         return new MessageTemplate
         {
             Name = remote.Name,
@@ -762,8 +763,8 @@ public class MessageTemplateService : IMessageTemplateService
             LastPushedBodyText = body,
             MetaTemplateId = remote.Id,
             WhatsAppBusinessAccountId = account,
-            WhatsAppTemplateStatus = WhatsAppTemplateStatus.Pending,
-            IsActive = true,
+            WhatsAppTemplateStatus = status,
+            IsActive = isActive,
         };
     }
 
