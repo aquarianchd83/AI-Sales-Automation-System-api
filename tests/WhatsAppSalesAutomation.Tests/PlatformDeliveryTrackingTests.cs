@@ -18,6 +18,24 @@ public class PlatformDeliveryTrackingTests
     }
 
     [Fact]
+    public void Split_also_reads_a_code_in_metas_own_wording()
+    {
+        var (c, d) = DeliveryFailureReasons.Split("(#131037) WhatsApp provided number needs display name approval before message can be sent.");
+        Assert.Equal("131037", c);
+        Assert.StartsWith("WhatsApp provided number", d);
+    }
+
+    [Fact]
+    public void Display_name_not_approved_is_explained_and_unknown_codes_have_no_explanation()
+    {
+        var explained = DeliveryFailureReasons.ExplainRaw("(#131037) WhatsApp provided number needs display name approval before message can be sent.");
+        Assert.Contains("display name", explained);
+        Assert.Null(DeliveryFailureReasons.ExplainRaw("(#999999) something new"));
+        Assert.Null(DeliveryFailureReasons.ExplainRaw("Request to WhatsApp API failed: timeout"));
+        Assert.Null(DeliveryFailureReasons.ExplainRaw(null));
+    }
+
+    [Fact]
     public void Failed_with_code_is_rejected_by_whatsapp_with_plain_reason()
     {
         var r = PlatformDeliveryTrackingService.Describe(MessageStatus.Failed, "[131050] user opted out", null, null);

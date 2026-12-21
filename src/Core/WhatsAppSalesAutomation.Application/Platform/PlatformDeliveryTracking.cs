@@ -73,12 +73,28 @@ public static class DeliveryFailureReasons
 {
     private static readonly Regex CodePattern = new(@"^\[(\d+)\]\s*(.*)$", RegexOptions.Singleline | RegexOptions.Compiled);
 
+    // Meta's own wording, e.g. "(#131037) WhatsApp provided number needs display name approval...": a message typed in the inbox
+    // keeps this form, while a webhook failure is stored as "[code] detail".
+    private static readonly Regex HashCodePattern = new(@"^\(#(\d+)\)\s*(.*)$", RegexOptions.Singleline | RegexOptions.Compiled);
+
     public static (string? Code, string? Detail) Split(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
             return (null, null);
         var m = CodePattern.Match(raw.Trim());
+        if (!m.Success)
+            m = HashCodePattern.Match(raw.Trim());
         return m.Success ? (m.Groups[1].Value, m.Groups[2].Value) : (null, raw.Trim());
+    }
+
+    /// <summary>The plain-words reason for a stored failure text, or null when there is none to show (no text, or a code we do not know).</summary>
+    public static string? ExplainRaw(string? raw)
+    {
+        var (code, _) = Split(raw);
+        if (code is null)
+            return null;
+        var text = Explain(code);
+        return text.StartsWith("WhatsApp rejected the message. See", StringComparison.Ordinal) ? null : text;
     }
 
     public static string Explain(string? code) => code switch
@@ -91,6 +107,7 @@ public static class DeliveryFailureReasons
         "131052" or "131053" => "WhatsApp could not download or process the photo, video or file in the message.",
         "131056" => "Too many messages went to the same customer too quickly, so WhatsApp paused them for a while. It will be tried again automatically.",
         "130429" or "131048" or "80007" => "Too many messages were sent at once, so WhatsApp applied a speed limit. It will continue by itself after a short while.",
+        "131037" => "The display name of this WhatsApp number has not been approved by Meta yet, so free-text messages cannot be sent. Check the display name status in Meta (WhatsApp Manager > Phone numbers), wait for approval, then try again.",
         "131030" => "This phone number is not on the allowed recipients list of the Meta app, which is still in test mode. Add the number in Meta (WhatsApp > API setup > To), or switch the app to Live, then try again.",
         "131031" or "131045" or "131005" => "The tenant's WhatsApp account is locked, restricted or not registered properly. Check the WhatsApp connection.",
         "131042" => "There is a payment problem on the Meta account (payment method missing or credit used up). Check it in Meta Business Manager.",

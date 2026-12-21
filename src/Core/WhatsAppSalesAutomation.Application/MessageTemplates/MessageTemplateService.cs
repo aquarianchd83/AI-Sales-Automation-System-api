@@ -401,7 +401,7 @@ public class MessageTemplateService : IMessageTemplateService
             scope = scope.Where(t => t.Id == id);
         var local = await scope.ToListAsync(cancellationToken);
 
-        var missing = ReconcileWithMeta(local, list.Templates, t => onlyTemplateId is not null || t.IsActive);
+        var missing = ReconcileWithMeta(local, list.Templates, t => onlyTemplateId is not null || t.IsActive, resendDifferentText: onlyTemplateId is not null || copyFromOtherAccounts);
         await _context.SaveChangesAsync(cancellationToken);
 
         // Only the person pressing "Sync all" copies templates over to a newly connected account; the hourly job never does.
@@ -506,7 +506,7 @@ public class MessageTemplateService : IMessageTemplateService
                                    && string.Equals(template.Language, r.Language, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Step 2 of a sync. Returns how many templates had a Meta id the connected account does not know.</summary>
-    private static int ReconcileWithMeta(IReadOnlyList<MessageTemplate> local, IReadOnlyList<WhatsAppRemoteTemplate> remote, Func<MessageTemplate, bool> counts)
+    private static int ReconcileWithMeta(IReadOnlyList<MessageTemplate> local, IReadOnlyList<WhatsAppRemoteTemplate> remote, Func<MessageTemplate, bool> counts, bool resendDifferentText = false)
     {
         var missing = 0;
         foreach (var template in local)
@@ -518,10 +518,16 @@ public class MessageTemplateService : IMessageTemplateService
                 // instead of failing on the id the previous account gave.
                 if (template.MetaTemplateId != match.Id)
                 {
-                    if (template.MetaTemplateId is null || template.LastPushedBodyText is null)
+                    // Assume the account holds our text only when it does not visibly hold something else; a different text is
+                    // left as "not pushed yet" so the next sync sends ours.
+                    if ((template.MetaTemplateId is null || template.LastPushedBodyText is null) && !TextDiffersOnMeta(template, match))
                         template.LastPushedBodyText = template.BodyText;
                     template.MetaTemplateId = match.Id;
                 }
+
+                // The person pressed Sync and WhatsApp holds other wording than the saved text: send the saved text for review.
+                if (resendDifferentText && template.LastPushedBodyText == template.BodyText && TextDiffersOnMeta(template, match))
+                    template.LastPushedBodyText = null;
                 continue;
             }
 
@@ -648,6 +654,7 @@ public class MessageTemplateService : IMessageTemplateService
         var unmatched = new List<string>();
         var anyChange = false;
         var reviewOutcomes = new List<(MessageTemplate Template, WhatsAppTemplateStatus Previous, string RemoteStatus, TemplateCategory PreviousCategory)>();
+        var textMismatches = new List<(MessageTemplate Template, string MetaBody)>();
 
         foreach (var remote in remoteTemplates)
         {
@@ -670,8 +677,17 @@ public class MessageTemplateService : IMessageTemplateService
             if (local.MetaTemplateId is null)
             {
                 local.MetaTemplateId = remote.Id;
-                local.LastPushedBodyText = local.BodyText;
+                if (!TextDiffersOnMeta(local, remote))
+                    local.LastPushedBodyText = local.BodyText;
                 anyChange = true;
+            }
+
+            if (TextDiffersOnMeta(local, remote) && local.LastPushedBodyText == local.BodyText)
+            {
+                // The app believes WhatsApp holds this text, but WhatsApp holds something else - and customers receive WhatsApp's.
+                // Only told here: resetting it on every automatic check would resend (and burn Meta's limited edits) in a loop. The person's
+                // own Sync press resets it in ReconcileWithMeta, which sends the saved text.
+                textMismatches.Add((local, remote.BodyText!));
             }
 
             var (mappedStatus, mappedIsActive) = MapRemoteStatus(remote.Status);
@@ -710,7 +726,37 @@ public class MessageTemplateService : IMessageTemplateService
         foreach (var (template, previous, remoteStatus, previousCategory) in reviewOutcomes)
             await NotifyReviewOutcomeAsync(template, previous, remoteStatus, previousCategory, cancellationToken);
 
+        foreach (var (template, metaBody) in textMismatches)
+            await NotifyTextMismatchAsync(template, metaBody, cancellationToken);
+
         return (remoteTemplates.Count, matchedCount, statusUpdatedCount, unmatched);
+    }
+
+    private static string NormalizeBody(string text) => text.Replace("\r\n", "\n").Trim();
+
+    /// <summary>True when WhatsApp reports a different body than the text saved here. Customers receive the WhatsApp version, so the
+    /// transcript would otherwise show words they never got. A body that WhatsApp holds with named variables (a template made in Meta's
+    /// own screen) is not comparable with our numbered ones, so it never counts as different.</summary>
+    private static bool TextDiffersOnMeta(MessageTemplate local, WhatsAppRemoteTemplate remote)
+    {
+        if (string.IsNullOrWhiteSpace(remote.BodyText) || string.IsNullOrWhiteSpace(local.BodyText))
+            return false;
+        if (System.Text.RegularExpressions.Regex.IsMatch(remote.BodyText, @"\{\{\s*[^\d\s}]"))
+            return false;
+        var (expected, _) = TemplatePlaceholderResolver.ToMetaTemplateBody(local.BodyText);
+        return !string.Equals(NormalizeBody(expected), NormalizeBody(remote.BodyText), StringComparison.Ordinal);
+    }
+
+    private async Task NotifyTextMismatchAsync(MessageTemplate template, string metaBody, CancellationToken cancellationToken)
+    {
+        if (_notifier is null)
+            return;
+        var title = $"Template \"{template.Name}\" has different text on WhatsApp";
+        var body = $"The text saved here for \"{template.Name}\" is not the text WhatsApp holds, and customers receive WhatsApp's version. " +
+                   "Press Sync on this template to send your text to WhatsApp for review; until it is approved customers keep getting the older text.";
+        var episode = $"{template.Id:N}-textdiff-{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(metaBody)))[..8]}";
+        await _notifier.NotifyAsync(new TenantNotificationRequest(
+            template.TenantId, TenantNotificationKind.TemplateNeedsAttention, null, episode, Truncate(title, 200), Truncate(body, 1000), AlsoWhatsApp: false), cancellationToken);
     }
 
     /// <summary>Meta's category name to ours; null for one we do not model, which leaves the local category alone.</summary>

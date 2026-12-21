@@ -92,7 +92,7 @@ public record WhatsAppSendResult(bool Success, string? WhatsAppMessageId, string
 /// create it again.</summary>
 /// <param name="RejectedReason">Meta's code for why a REJECTED template was turned down (INVALID_FORMAT, TAG_CONTENT_MISMATCH, ...); null or
 /// "NONE" otherwise.</param>
-public record WhatsAppRemoteTemplate(string Id, string Name, string Language, string Status, string Category, string? RejectedReason = null);
+public record WhatsAppRemoteTemplate(string Id, string Name, string Language, string Status, string Category, string? RejectedReason = null, string? BodyText = null);
 
 /// <summary>What CreateMessageTemplateAsync/UpdateMessageTemplateAsync send to Meta.
 /// <paramref name="MetaBodyText"/>/<paramref name="ExampleValues"/> already have named placeholders
