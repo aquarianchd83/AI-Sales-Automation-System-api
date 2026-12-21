@@ -92,7 +92,8 @@ public record TemplateSyncResultDto(
     int MissingOnMetaCount = 0,
     bool Connected = true,
     string? NotConnectedReason = null,
-    string? ReadError = null);
+    string? ReadError = null,
+    int ImportedCount = 0);
 
 /// <summary>One local template Meta rejected during the push phase - e.g. an invalid name format
 /// (Meta requires lowercase letters/digits/underscores only) or a policy violation. Reported, not
