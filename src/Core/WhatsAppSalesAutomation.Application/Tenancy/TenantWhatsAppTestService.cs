@@ -59,6 +59,16 @@ public sealed class TenantWhatsAppTestService : ITenantWhatsAppTestService
         IReadOnlyList<string> values = Array.Empty<string>();
         string? mediaUrl = null;
 
+        // No template picked: never fall back to Meta's hello_world when the connected account has its own approved template
+        // (hello_world does not exist on every account and fails with "Template name does not exist in the translation").
+        if (templateId is null)
+        {
+            var wabaId = (config.WhatsAppBusinessAccountId ?? "").Trim();
+            templateId = await _context.MessageTemplates
+                .Where(t => t.IsActive && t.WhatsAppTemplateStatus == WhatsAppTemplateStatus.Approved && t.WhatsAppBusinessAccountId == wabaId)
+                .OrderBy(t => t.Name).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(cancellationToken);
+        }
+
         if (templateId is { } id)
         {
             var template = await _context.MessageTemplates.FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
