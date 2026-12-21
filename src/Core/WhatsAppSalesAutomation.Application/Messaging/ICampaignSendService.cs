@@ -54,6 +54,13 @@ public interface ICampaignSendService
     /// <c>ConflictException</c> otherwise); at most one send run's worth of customers is processed.</summary>
     Task<SendRunResult> ForceNextStepAsync(Guid campaignId, IReadOnlyCollection<Guid>? customerIds, CancellationToken cancellationToken = default);
 
+    /// <summary>Sends the message a customer last received in <paramref name="campaignId"/> once more, right now, for a
+    /// customer who says they did not get it. It goes through the same checks as a normal send (opt-in, consent, approved
+    /// template, limits, prepaid quota) but never moves the customer in the pipeline: their step, status and follow-up
+    /// schedule stay exactly as they were. The campaign must be Running (<c>ConflictException</c> otherwise), and the
+    /// customer must already have been messaged.</summary>
+    Task<SendRunResult> ResendLastMessageAsync(Guid campaignId, Guid customerId, CancellationToken cancellationToken = default);
+
     /// <summary>Closes every Running campaign that is done - no audience member still Pending or
     /// awaiting a follow-up, or the campaign's expected end date has passed - by marking it Completed.
     /// Driven by its own twice-daily job, not by the send jobs. Returns which were closed and which stay running, by name.</summary>

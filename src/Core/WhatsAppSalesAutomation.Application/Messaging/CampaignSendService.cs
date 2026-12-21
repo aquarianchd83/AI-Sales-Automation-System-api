@@ -222,6 +222,101 @@ public class CampaignSendService : ICampaignSendService
         return result;
     }
 
+    public async Task<SendRunResult> ResendLastMessageAsync(Guid campaignId, Guid customerId, CancellationToken cancellationToken = default)
+    {
+        var campaign = await _context.Campaigns
+            .Include(c => c.Steps).ThenInclude(s => s.StepMedia)
+            .FirstOrDefaultAsync(c => c.Id == campaignId, cancellationToken)
+            ?? throw new NotFoundException(nameof(Campaign), campaignId);
+        if (campaign.Status != CampaignStatus.Running)
+            throw new ConflictException($"Campaign is {campaign.Status}; a message can only be sent again while it is Running.");
+
+        var cc = await _context.CampaignCustomers.FirstOrDefaultAsync(x => x.CampaignId == campaignId && x.CustomerId == customerId, cancellationToken)
+            ?? throw new NotFoundException(nameof(CampaignCustomer), customerId);
+
+        var lastStepNumber = await _context.Messages.AsNoTracking()
+            .Where(m => m.CampaignCustomerId == cc.Id && m.CampaignStepNumber != null && !m.IdempotencyKey.Contains(":resend:"))
+            .OrderByDescending(m => m.CreatedAt)
+            .Select(m => m.CampaignStepNumber)
+            .FirstOrDefaultAsync(cancellationToken) ?? cc.CurrentStepNumber;
+        if (lastStepNumber < 0)
+            return SendRunResult.SkippedBecause("This customer has not been sent any message yet, so there is nothing to send again. Use the fast-forward button to send their first message.");
+
+        var step = campaign.Steps.FirstOrDefault(s => s.StepNumber == lastStepNumber);
+        if (step is null)
+            return SendRunResult.SkippedBecause("The message this customer received is no longer part of the campaign, so it cannot be sent again.");
+
+        var customer = await _context.Customers.FirstOrDefaultAsync(c => c.Id == cc.CustomerId, cancellationToken);
+        if (customer is null || customer.OptInStatus == OptInStatus.OptedOut)
+            return SendRunResult.SkippedBecause("This customer has said they don't want messages (opted out), so nothing will be sent to them.");
+        if (customer.OptInStatus is OptInStatus.PendingOptIn or OptInStatus.WaitingForConsent)
+            return SendRunResult.SkippedBecause("This customer has not given permission (consent) yet, so the message cannot be sent.");
+
+        var template = step.MessageTemplateId.HasValue
+            ? await _context.MessageTemplates.FirstOrDefaultAsync(t => t.Id == step.MessageTemplateId, cancellationToken)
+            : null;
+        if (template is null || !_templatePolicy.CanSend(template))
+            return SendRunResult.SkippedBecause("The WhatsApp template of this message is not approved right now, so it cannot be sent again. Check Message templates.");
+
+        var gate = TemplateSendGate.Evaluate(customer, template.Category);
+        if (!gate.Allowed)
+            return SendRunResult.SkippedBecause(ExplainConsentBlock(gate.Reason));
+
+        var now = _dateTime.UtcNow;
+        var options = await _tenantConfig.GetMessagingOptionsAsync(cancellationToken);
+        var limits = await SendLimits.CheckAsync(_context, customer.TenantId, customer.Id, template.Category, options, now, cancellationToken);
+        if (!limits.Allowed)
+            return SendRunResult.SkippedBecause($"{limits.Reason} Please try again later.");
+
+        // Every resend is its own message with its own key, so it never collides with the original send.
+        var idempotencyKey = $"{BuildIdempotencyKey(cc.Id, step.StepNumber)}:resend:{Guid.NewGuid():N}";
+        if (_tenantContext.TenantId is { } tenantId &&
+            !await _quota.TryConsumeWhatsAppTemplateAsync(tenantId, template.Category, QuotaKey(idempotencyKey, 1), idempotencyKey, cancellationToken))
+            return SendRunResult.SkippedBecause("You have no message credits left. Add credits to your wallet (Billing) and try again.");
+
+        var conversationId = await _conversations.GetOrCreateActiveConversationIdAsync(customer.Id, cancellationToken);
+        var message = new Message
+        {
+            CustomerId = customer.Id,
+            ConversationId = conversationId,
+            CampaignCustomerId = cc.Id,
+            CampaignStepNumber = step.StepNumber,
+            Direction = MessageDirection.Outbound,
+            MessageType = MessageType.Template,
+            TemplateName = template.WhatsAppTemplateName,
+            IdempotencyKey = idempotencyKey,
+            Status = MessageStatus.Queued
+        };
+        _context.Messages.Add(message);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        // The send path advances the customer (step, status, follow-up date); a resend must leave all of that alone.
+        var (status, currentStep, lastSentAt, nextDue, stoppedReason) =
+            (cc.Status, cc.CurrentStepNumber, cc.LastMessageSentAt, cc.NextFollowUpDueAt, cc.StoppedReason);
+
+        var sent = await AttemptSendAsync(message, step, template, customer, cc, campaign, now, options, cancellationToken);
+
+        cc.Status = status;
+        cc.CurrentStepNumber = currentStep;
+        cc.NextFollowUpDueAt = nextDue;
+        cc.StoppedReason = stoppedReason;
+        cc.LastMessageSentAt = sent ? now : lastSentAt;
+        if (!sent)
+        {
+            // A manual resend is not retried behind the person's back.
+            message.NextAttemptAt = null;
+            message.AttemptCount = Math.Max(message.AttemptCount, options.MaxRetryAttempts);
+        }
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return new SendRunResult(1, sent ? 1 : 0, sent ? 0 : 1, 0)
+        {
+            Reasons = sent
+                ? Array.Empty<string>()
+                : new[] { $"WhatsApp did not accept the message ({message.FailureReason ?? "no reason given"}). Please try again after fixing this." },
+        };
+    }
+
     /// <summary>Closes Running campaigns that are done, so they stop showing as live: either every
     /// audience member has reached a final state (nobody Pending or awaiting a follow-up - a customer
     /// who never replies still finishes once the last step is sent), or the expected end date has
