@@ -38,7 +38,8 @@ public record ConversationMessageDto(
     DateTime? SentAt,
     DateTime? DeliveredAt,
     DateTime? ReadAt,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string? FailureReason = null);
 
 public record ChangeConversationModeRequest(string Mode);
 

@@ -1,6 +1,7 @@
 using WhatsAppSalesAutomation.Domain.Entities.Conversations;
 using WhatsAppSalesAutomation.Domain.Entities.Customers;
 using WhatsAppSalesAutomation.Domain.Entities.Messaging;
+using WhatsAppSalesAutomation.Domain.Enums;
 
 namespace WhatsAppSalesAutomation.Application.Conversations;
 
@@ -33,5 +34,10 @@ public static class ConversationMappings
         message.SentAt,
         message.DeliveredAt,
         message.ReadAt,
-        message.CreatedAt);
+        message.CreatedAt,
+        message.Status == MessageStatus.Failed ? FailureText(message.FailureReason) : null);
+
+    /// <summary>What a person should read next to a Failed message: the plain reason when we know the Meta code, otherwise Meta's own words.</summary>
+    private static string? FailureText(string? raw) =>
+        string.IsNullOrWhiteSpace(raw) ? null : WhatsAppSalesAutomation.Application.Platform.DeliveryFailureReasons.ExplainRaw(raw) ?? raw.Trim();
 }
