@@ -95,8 +95,8 @@ public class SecretHealthService : ISecretHealthService
         var count = items.Sum(i => i.Count);
         var message = count == 0
             ? string.Empty
-            : "Some saved secrets can no longer be read by the server, usually because its encryption key folder was lost during an update. "
-              + "Please enter them again and save. Ask your server admin to keep the key folder outside the app folder so this does not repeat.";
+            : "Some saved secrets can no longer be read by the server, usually because its encryption keys were lost during an update. "
+              + "Please enter them again and save. They are now kept in the database, so this will not repeat.";
 
         return new SecretHealthDto(count, unreadableKeys, _ring.InsideAppFolder, message, items.OrderBy(i => i.Label).ToList());
     }

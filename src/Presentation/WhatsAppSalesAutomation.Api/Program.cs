@@ -108,12 +108,14 @@ try
     // Encrypts AppSettingCatalog's IsSecret values (WhatsApp/AiProviders credentials) at rest - the
     // key ring lives on local disk (App_Data/keys), not in the DB row itself or a cloud secret
     // store, mirroring LocalFileMediaStorageService's App_Data/media convention.
-    builder.Services.AddDataProtection()
-        .PersistKeysToFileSystem(new DirectoryInfo(keyRingPath))
-        .SetApplicationName(AppSettingsSecretProtection.ApplicationName);
+    // The key ring is stored in the database ([DataProtectionKeys]) so it survives any redeploy; keys still found in the
+    // old key folder are copied in once on first start.
+    builder.Services.AddDataProtection().SetApplicationName(AppSettingsSecretProtection.ApplicationName);
+    DatabaseXmlRepository.Use(builder.Services, new DatabaseXmlRepository(
+        () => builder.Configuration.GetConnectionString("DefaultConnection")!, keyRingPath));
 
     builder.Services.AddSingleton(new SecretKeyRingInfo(
-        keyRingPath, AppSettingsSecretProtection.IsInsideAppFolder(keyRingPath, builder.Environment.ContentRootPath)));
+        keyRingPath, false));
 
     builder.Services.AddSingleton<ErrorLogQueue>();
     builder.Services.AddHostedService<ErrorLogWriterService>();
@@ -154,13 +156,6 @@ try
     var app = builder.Build();
 
     // The ring in the app folder is deleted by any redeploy that cleans the folder, which makes every saved secret unreadable.
-    if (!app.Environment.IsDevelopment()
-        && AppSettingsSecretProtection.IsInsideAppFolder(keyRingPath, builder.Environment.ContentRootPath))
-    {
-        app.Logger.LogWarning(
-            "The encryption key folder ({KeyRingPath}) is inside the app folder. A redeploy that cleans the app folder will make saved secrets unreadable. Set DataProtection:KeysPath to a folder outside the app.",
-            keyRingPath);
-    }
 
     // The API's full surface, with a try-it-out console, is a gift to anyone probing a deployed instance, so it is off
     // outside Development unless Swagger:Enabled says otherwise (an env var is enough: Swagger__Enabled=true).

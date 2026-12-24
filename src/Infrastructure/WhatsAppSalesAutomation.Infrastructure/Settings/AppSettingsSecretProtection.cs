@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace WhatsAppSalesAutomation.Infrastructure.Settings;
 
@@ -47,12 +48,15 @@ public static class AppSettingsSecretProtection
     /// <summary>For use outside DI (AppSettingsConfigurationProvider.Load(), which runs while the
     /// host is still being built). Builds a standalone provider pointed at the same key ring path
     /// and application name so it decrypts exactly what the DI-registered provider encrypted.</summary>
-    public static IDataProtector CreateStandaloneProtector(string contentRootPath, string? keyRingPath = null)
+    public static IDataProtector CreateStandaloneProtector(string contentRootPath, string? keyRingPath = null, Func<string>? connectionString = null)
     {
-        var provider = DataProtectionProvider.Create(
-            new DirectoryInfo(keyRingPath ?? KeyRingPath(contentRootPath)),
-            options => options.SetApplicationName(ApplicationName));
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        var builder = services.AddDataProtection().SetApplicationName(ApplicationName);
+        if (connectionString is not null)
+            DatabaseXmlRepository.Use(services, new DatabaseXmlRepository(connectionString, keyRingPath ?? KeyRingPath(contentRootPath)));
+        else
+            builder.PersistKeysToFileSystem(new DirectoryInfo(keyRingPath ?? KeyRingPath(contentRootPath)));
 
-        return provider.CreateProtector(Purpose);
+        return services.BuildServiceProvider().GetRequiredService<IDataProtectionProvider>().CreateProtector(Purpose);
     }
 }
