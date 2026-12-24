@@ -62,7 +62,7 @@ public class AppSettingsConfigurationProvider : ConfigurationProvider
 
                 if (isSecret)
                 {
-                    protector ??= AppSettingsSecretProtection.CreateStandaloneProtector(_contentRootPath, _keyRingPath);
+                    protector ??= AppSettingsSecretProtection.CreateStandaloneProtector(_contentRootPath, _keyRingPath, _connectionStringAccessor);
                     try
                     {
                         value = protector.Unprotect(value);
