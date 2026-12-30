@@ -51,5 +51,5 @@ public static class MetaSetupChecklistKeys
     public const string StepLiveModeDomain = "live-mode-domain";
     public static readonly string[] ManualSteps = { StepBusinessVerification, StepAppReview, StepLiveModeDomain };
 
-    public static string ManualKey(string mode) => $"PlatformWhatsApp:Checklist:{(PlatformWhatsAppModes.Normalize(mode) == PlatformWhatsAppModes.Live ? "Live" : "Test")}";
+    public static string ManualKey(string mode) => $"WhatsApp:Checklist:{(PlatformWhatsAppModes.Normalize(mode) == PlatformWhatsAppModes.Live ? "Live" : "Test")}";
 }

@@ -83,8 +83,8 @@ public static class AppSettingCatalog
         // hold a COPY of the active mode's app (PlatformWhatsAppModes), so everything that reads them follows the active mode. Edit them on the Platform WhatsApp page.
         new("WhatsApp:LastWebhookAt", "WhatsApp", IsSecret: false, Description: "When Meta last delivered a WhatsApp webhook call. Set by the server for the Meta setup checklist.", HiddenInEditor: true),
         new("WhatsApp:LastWebhookVerifiedAt", "WhatsApp", IsSecret: false, Description: "When Meta last checked the webhook address and verify token. Set by the server for the Meta setup checklist.", HiddenInEditor: true),
-        new("PlatformWhatsApp:Checklist:Test", "PlatformWhatsApp", IsSecret: false, Description: "Meta setup checklist steps ticked as done for the Test app. Set on the Platform WhatsApp page.", HiddenInEditor: true),
-        new("PlatformWhatsApp:Checklist:Live", "PlatformWhatsApp", IsSecret: false, Description: "Meta setup checklist steps ticked as done for the Live app. Set on the Platform WhatsApp page.", HiddenInEditor: true),
+        new("WhatsApp:Checklist:Test", "WhatsApp", IsSecret: false, Description: "Meta setup checklist steps ticked as done for the Test app. Set on the Platform WhatsApp page.", HiddenInEditor: true),
+        new("WhatsApp:Checklist:Live", "WhatsApp", IsSecret: false, Description: "Meta setup checklist steps ticked as done for the Live app. Set on the Platform WhatsApp page.", HiddenInEditor: true),
         new("WhatsApp:MetaAppsSplit", "WhatsApp", IsSecret: false, Description: "Set by the Platform WhatsApp page once the Meta app has been split into Test and Live. Leave it alone.", HiddenInEditor: true),
         new("WhatsApp:Test:AppId", "WhatsApp", IsSecret: false, Description: "Test mode: Meta App ID.", HiddenInEditor: true),
         new("WhatsApp:Test:AppSecret", "WhatsApp", IsSecret: true, Description: "Test mode: Meta App Secret.", HiddenInEditor: true),
