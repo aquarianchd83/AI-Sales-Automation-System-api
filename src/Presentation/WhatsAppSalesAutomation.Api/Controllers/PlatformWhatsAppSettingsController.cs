@@ -65,6 +65,19 @@ public class PlatformWhatsAppSettingsController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>What the platform still needs before tenants can use "Connect with Meta", for the Test or Live Meta app (default: the active mode). Asks Meta
+    /// whether the saved app id and secret work. Always 200.</summary>
+    [HttpGet("meta-checklist")]
+    public async Task<ActionResult<MetaSetupChecklistDto>> GetMetaChecklist(
+        [FromQuery] string? mode, [FromServices] IMetaSetupChecklistService checklist, CancellationToken cancellationToken)
+        => Ok(await checklist.GetAsync(mode, cancellationToken));
+
+    /// <summary>Ticks or unticks a step that is done inside Meta (business verification, App Review, Live mode and allowed domain).</summary>
+    [HttpPut("meta-checklist/step")]
+    public async Task<ActionResult<MetaSetupChecklistDto>> SetMetaChecklistStep(
+        [FromBody] SetMetaSetupStepRequest request, [FromServices] IMetaSetupChecklistService checklist, CancellationToken cancellationToken)
+        => Ok(await checklist.SetManualStepAsync(request.Mode, request.Step, request.Done, _currentUser.UserId, cancellationToken));
+
     /// <summary>Asks Meta about the SAVED number and token (and the Business Account id) without sending any message. Always 200: the result says whether it worked.</summary>
     [HttpPost("verify")]
     public async Task<ActionResult<DeliveryTestResultDto>> Verify([FromServices] IPlatformWhatsAppVerifier verifier, CancellationToken cancellationToken)

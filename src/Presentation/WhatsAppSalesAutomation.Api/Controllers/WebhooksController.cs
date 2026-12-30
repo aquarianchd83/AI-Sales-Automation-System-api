@@ -76,10 +76,11 @@ public class WebhooksController : ControllerBase
     /// exists on the entity anyway (schema completeness / a possible future per-tenant handshake) but
     /// is not what gets checked here.</summary>
     [HttpGet]
-    public IActionResult Verify(
+    public async Task<IActionResult> Verify(
         [FromQuery(Name = "hub.mode")] string? mode,
         [FromQuery(Name = "hub.verify_token")] string? verifyToken,
-        [FromQuery(Name = "hub.challenge")] string? challenge)
+        [FromQuery(Name = "hub.challenge")] string? challenge,
+        [FromServices] IWebhookActivityRecorder? activity = null)
     {
         // Meta calls one URL for both the Test and the Live app, so the handshake accepts either app's verify token (and the active copy in WhatsApp:WebhookVerifyToken).
         var accepted = new[] { _settings.WebhookVerifyToken, _settings.Test.WebhookVerifyToken, _settings.Live.WebhookVerifyToken }
@@ -90,13 +91,25 @@ public class WebhooksController : ControllerBase
             return Forbid();
         }
 
+        if (activity is not null)
+            await activity.RecordAsync(handshake: true, HttpContext.RequestAborted);
+
         // Must be the bare challenge string, not wrapped in JSON - Meta compares this response body
         // byte for byte against what it sent.
         return Content(challenge ?? string.Empty, "text/plain");
     }
 
     [HttpPost]
-    public async Task<IActionResult> Receive(CancellationToken cancellationToken)
+    public async Task<IActionResult> Receive(CancellationToken cancellationToken, [FromServices] IWebhookActivityRecorder? activity = null)
+    {
+        var result = await ReceiveCoreAsync(cancellationToken);
+        // Only an accepted delivery counts for the Meta setup checklist: a refused or unsigned call proves nothing.
+        if (activity is not null && result is OkResult or OkObjectResult)
+            await activity.RecordAsync(handshake: false, cancellationToken);
+        return result;
+    }
+
+    private async Task<IActionResult> ReceiveCoreAsync(CancellationToken cancellationToken)
     {
         using var reader = new StreamReader(Request.Body, Encoding.UTF8);
         var rawBody = await reader.ReadToEndAsync(cancellationToken);
