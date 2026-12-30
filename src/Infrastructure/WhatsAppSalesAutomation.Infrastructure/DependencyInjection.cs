@@ -460,6 +460,8 @@ public static class DependencyInjection
         services.AddScoped<WhatsAppSalesAutomation.Infrastructure.Notifications.PlatformWhatsAppSender>();
         services.AddScoped<WhatsAppSalesAutomation.Application.Notifications.IPlatformWhatsAppSender>(sp => sp.GetRequiredService<WhatsAppSalesAutomation.Infrastructure.Notifications.PlatformWhatsAppSender>());
         // The Verify button on the Platform WhatsApp page: asks Meta about the saved number without sending anything. Loggers removed - it carries the token.
+        services.AddHttpClient<WhatsAppSalesAutomation.Application.Platform.IMetaSetupChecklistService, WhatsAppSalesAutomation.Infrastructure.WhatsApp.MetaSetupChecklistService>().RemoveAllLoggers();
+        services.AddScoped<WhatsAppSalesAutomation.Application.Platform.IWebhookActivityRecorder, WhatsAppSalesAutomation.Infrastructure.WhatsApp.WebhookActivityRecorder>();
         services.AddHttpClient<WhatsAppSalesAutomation.Application.Platform.IPlatformWhatsAppVerifier, WhatsAppSalesAutomation.Infrastructure.Notifications.PlatformWhatsAppVerifier>().RemoveAllLoggers();
         services.AddScoped<WhatsAppSalesAutomation.Application.Notifications.IPlatformWhatsAppTemplateAdmin>(sp => sp.GetRequiredService<WhatsAppSalesAutomation.Infrastructure.Notifications.PlatformWhatsAppSender>());
         services.AddScoped<PlatformTemplateSyncJob>();
