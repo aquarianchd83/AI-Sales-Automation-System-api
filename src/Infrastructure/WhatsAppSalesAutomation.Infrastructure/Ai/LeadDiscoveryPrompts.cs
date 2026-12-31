@@ -124,7 +124,7 @@ internal static class LeadDiscoveryPrompts
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["businessName", "businessType", "contactPerson", "address", "city", "state", "phone", "phoneSourceUrl", "email", "website", "sourceUrl", "isIndependentBusiness", "isPermanentlyClosed", "leadScore", "scoreRationale"],
+                "required": ["businessName", "businessType", "contactPerson", "address", "city", "state", "phone", "phoneSourceUrl", "email", "website", "sourceUrl", "isIndependentBusiness", "isPermanentlyClosed", "leadScore", "scoreRationale", "ayushmanSourceUrl"],
                 "properties": {
                   "businessName": { "type": "string" },
                   "businessType": { "type": "string", "description": "What kind of business this is, in a few words." },
@@ -140,7 +140,8 @@ internal static class LeadDiscoveryPrompts
                   "isIndependentBusiness": { "type": ["boolean", "null"], "description": "False for chains, franchises and branches of larger groups; null if unclear." },
                   "isPermanentlyClosed": { "type": ["boolean", "null"], "description": "Null if there is no indication either way." },
                   "leadScore": { "type": "integer", "description": "0 to 100." },
-                  "scoreRationale": { "type": "string", "description": "One sentence explaining the score." }
+                  "scoreRationale": { "type": "string", "description": "One sentence explaining the score." },
+                  "ayushmanSourceUrl": { "type": ["string", "null"], "description": "Only when AcceptsAyushmanBharat is required: the fetched page that explicitly mentions Ayushman Bharat, Ayushman card or PM-JAY for this business. Null if no fetched page says so." }
                 }
               }
             }
@@ -163,6 +164,8 @@ internal static class LeadDiscoveryPrompts
         message.AppendLine($"- PhoneRequired = {Bool(request.PhoneRequired)}");
         message.AppendLine($"- EmailRequired = {Bool(request.EmailRequired)}");
         message.AppendLine($"- IndependentBusiness = {Bool(request.IndependentBusiness)}{(request.IndependentBusiness ? " (exclude chains, franchises and branches of larger groups)" : string.Empty)}");
+        if (request.AcceptsAyushmanBharat)
+            message.AppendLine("- AcceptsAyushmanBharat = true (only businesses whose own page or a reputable listing explicitly says they accept Ayushman Bharat / PM-JAY patients; fetch that page and set ayushmanSourceUrl to it, never guess)");
         message.AppendLine($"- MinimumLeadScore = {request.MinimumLeadScore}");
         message.AppendLine($"- Required fields: {(request.RequiredFields.Count == 0 ? "none beyond the business name and source URL" : string.Join(", ", request.RequiredFields))}");
 

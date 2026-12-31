@@ -4918,6 +4918,9 @@ namespace WhatsAppSalesAutomation.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("AcceptsAyushmanBharat")
+                        .HasColumnType("bit");
+
                     b.Property<string>("AdditionalCriteria")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");

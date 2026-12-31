@@ -29,7 +29,8 @@ public record LeadDiscoveryAgentRequest(
     bool IndependentBusiness,
     int MinimumLeadScore,
     IReadOnlyList<string> AdditionalCriteria,
-    IReadOnlyList<string> KnownBusinesses);
+    IReadOnlyList<string> KnownBusinesses,
+    bool AcceptsAyushmanBharat = false);
 
 /// <summary>One business as the agent reported it - unverified, and possibly missing anything.</summary>
 public record DiscoveredBusinessCandidate(
@@ -47,7 +48,8 @@ public record DiscoveredBusinessCandidate(
     bool? IsIndependentBusiness,
     bool? IsPermanentlyClosed,
     int LeadScore,
-    string? ScoreRationale);
+    string? ScoreRationale,
+    string? AyushmanSourceUrl = null);
 
 /// <summary>A page the agent retrieved, as text. PDFs and other binary content are not included.</summary>
 public record FetchedPage(string Url, string Text);

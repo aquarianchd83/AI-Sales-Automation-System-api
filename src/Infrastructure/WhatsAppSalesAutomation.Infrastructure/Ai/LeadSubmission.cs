@@ -31,7 +31,8 @@ internal static class LeadSubmission
                 c.IsIndependentBusiness,
                 c.IsPermanentlyClosed,
                 c.LeadScore,
-                c.ScoreRationale))
+                c.ScoreRationale,
+                c.AyushmanSourceUrl))
             .ToList();
     }
 
@@ -87,5 +88,6 @@ internal static class LeadSubmission
         public bool? IsPermanentlyClosed { get; set; }
         public int LeadScore { get; set; }
         public string? ScoreRationale { get; set; }
+        public string? AyushmanSourceUrl { get; set; }
     }
 }

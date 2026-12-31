@@ -47,6 +47,10 @@ public class LeadDiscoveryProfile : BaseEntity, ITenantOwned
     /// <summary>When true, chains, franchises and branches of larger groups do not qualify.</summary>
     public bool IndependentBusiness { get; set; }
 
+    /// <summary>When true, only clinics, hospitals and similar organisations whose own page or listing clearly mentions Ayushman Bharat
+    /// (PM-JAY) qualify. The mention is checked against the text of a page the job actually fetched. Off by default.</summary>
+    public bool AcceptsAyushmanBharat { get; set; }
+
     /// <summary>0-100. A lead scoring below this is not saved.</summary>
     public int MinimumLeadScore { get; set; } = 60;
 
