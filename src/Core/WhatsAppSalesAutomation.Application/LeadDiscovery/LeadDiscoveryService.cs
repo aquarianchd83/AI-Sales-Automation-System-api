@@ -132,6 +132,7 @@ public class LeadDiscoveryService : ILeadDiscoveryService
         profile.AutoCampaignStartMode = Enum.Parse<LeadDiscoveryCampaignStartMode>(request.AutoCampaignStartMode, ignoreCase: true);
         profile.AutoCampaignStartTime = request.AutoCampaignStartTime;
         profile.DndCheckEnabled = request.DndCheckEnabled;
+        profile.AcceptsAyushmanBharat = request.AcceptsAyushmanBharat;
         profile.ConsentSmsEnabled = request.ConsentSmsEnabled;
         profile.ConsentReminderEnabled = request.ConsentReminderEnabled;
         profile.ConsentReminderFirstDays = request.ConsentReminderFirstDays;
@@ -398,7 +399,7 @@ public class LeadDiscoveryService : ILeadDiscoveryService
         p.AutoCampaignEnabled, p.SourceCampaignId, sourceCampaignName, sourceCampaignStatus,
         p.AutoCampaignStartMode.ToString(), p.AutoCampaignStartTime,
         p.UpdatedAt ?? (p.CreatedAt == default ? null : p.CreatedAt), p.Description, p.DndCheckEnabled, p.ConsentSmsEnabled,
-        p.ConsentReminderEnabled, p.ConsentReminderFirstDays, p.ConsentReminderSecondDays, consentWindowDays);
+        p.ConsentReminderEnabled, p.ConsentReminderFirstDays, p.ConsentReminderSecondDays, consentWindowDays, p.AcceptsAyushmanBharat);
 
     private static DiscoveredLeadDto ToDto(DiscoveredLead l) => new(
         l.Id, l.BusinessName, l.BusinessType, l.ContactPerson, l.Address, l.City, l.State, l.Phone, l.Email,

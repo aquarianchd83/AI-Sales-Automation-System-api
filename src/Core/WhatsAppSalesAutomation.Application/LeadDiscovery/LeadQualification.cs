@@ -27,7 +27,8 @@ public record QualificationRules(
     bool EmailRequired,
     bool IndependentBusiness,
     int MinimumLeadScore,
-    IReadOnlyCollection<string> RequiredFields);
+    IReadOnlyCollection<string> RequiredFields,
+    bool AcceptsAyushmanBharat = false);
 
 /// <summary>A candidate that passed every rule, carrying only the details that survived verification.</summary>
 public record VerifiedLead(
@@ -82,6 +83,9 @@ public static class LeadQualification
     private static readonly Regex DigitGroup = new(@"\d+", RegexOptions.Compiled);
 
     private static readonly Regex EmailPattern = new(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}", RegexOptions.Compiled);
+
+    /// <summary>A clear mention of the Ayushman Bharat scheme: its name, "Ayushman card", or its PM-JAY / PMJAY short form.</summary>
+    private static readonly Regex AyushmanMention = new(@"\bayushman\b|\bPM[\s\-]?JAY\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static readonly Regex NonAlphanumeric = new(@"[^\p{L}\p{Nd}]+", RegexOptions.Compiled);
 
@@ -153,6 +157,10 @@ public static class LeadQualification
 
         if (rules.IndependentBusiness && candidate.IsIndependentBusiness != true)
             return Rejected("not confirmed independent");
+
+        if (rules.AcceptsAyushmanBharat
+            && !evidence.MentionsAyushman(Clean(candidate.AyushmanSourceUrl), sourceUrl))
+            return Rejected("no clear Ayushman Bharat mention found on its page");
 
         if (lead.LeadScore < rules.MinimumLeadScore)
             return Rejected("below minimum lead score");
@@ -299,6 +307,23 @@ public static class LeadQualification
             }
 
             return (null, null);
+        }
+
+        /// <summary>True when a fetched page carries a clear Ayushman Bharat / PM-JAY mention. Strict: the page the agent pointed at is checked
+        /// first, then the business's source page; a mention on any other page does not count.</summary>
+        public bool MentionsAyushman(string? ayushmanSourceUrl, string sourceUrl)
+        {
+            foreach (var url in new[] { ayushmanSourceUrl, sourceUrl })
+            {
+                var normalized = NormalizeUrl(url);
+                if (normalized is null)
+                    continue;
+
+                if (_pages.Any(p => p.NormalizedUrl == normalized && AyushmanMention.IsMatch(p.Text)))
+                    return true;
+            }
+
+            return false;
         }
 
         public string? VerifyEmail(string? email) =>

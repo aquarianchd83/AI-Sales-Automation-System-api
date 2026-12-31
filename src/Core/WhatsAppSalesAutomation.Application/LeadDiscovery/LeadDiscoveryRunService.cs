@@ -557,7 +557,7 @@ public class LeadDiscoveryRunService : ILeadDiscoveryRunService
         var stats = run.Stats;
 
         var rules = new QualificationRules(
-            profile.PhoneRequired, profile.EmailRequired, profile.IndependentBusiness, profile.MinimumLeadScore, profile.RequiredFields);
+            profile.PhoneRequired, profile.EmailRequired, profile.IndependentBusiness, profile.MinimumLeadScore, profile.RequiredFields, profile.AcceptsAyushmanBharat);
 
         var knownBusinesses = await _context.DiscoveredLeads
             .Where(l => l.TenantId == tenantId)
@@ -625,7 +625,8 @@ public class LeadDiscoveryRunService : ILeadDiscoveryRunService
                         profile.IndependentBusiness,
                         profile.MinimumLeadScore,
                         profile.AdditionalCriteria,
-                        knownBusinesses), cancellationToken);
+                        knownBusinesses,
+                        profile.AcceptsAyushmanBharat), cancellationToken);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
