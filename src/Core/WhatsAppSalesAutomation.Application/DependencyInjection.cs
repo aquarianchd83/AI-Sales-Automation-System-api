@@ -271,6 +271,7 @@ public static class DependencyInjection
         services.AddScoped<IPlatformUserSearchService, PlatformUserSearchService>();
         services.AddScoped<IAnnouncementService, AnnouncementService>();
         services.AddScoped<IAiProviderModelService, AiProviderModelService>();
+        services.AddScoped<IAiModelRefreshService, AiModelRefreshService>();
         services.AddScoped<IFlowchartService, FlowchartService>();
         services.AddScoped<IFaqService, FaqService>();
         services.AddScoped<WhatsAppSalesAutomation.Application.Simulator.ISimulatorDataProvider, WhatsAppSalesAutomation.Application.Simulator.SimulatorDataProvider>();

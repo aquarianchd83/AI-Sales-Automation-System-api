@@ -103,6 +103,11 @@ public static class RecurringJobsRegistrar
         recurringJobs.AddOrUpdate<SocialAdSyncJob>(
             "social-ad-sync", job => job.RunAsync(), "10 4 * * *", RecurringJobPolicy.SkipMissedOccurrences);
 
+        // Daily at 20:40 UTC (2:10 AM IST): brings the AI Provider Models list in line with what each provider still offers. It only acts when automatic
+        // refresh is on and the chosen days (default 7) have passed since the last refresh, so running it daily is cheap.
+        recurringJobs.AddOrUpdate<AiModelRefreshJob>(
+            "ai-model-refresh", job => job.RunAsync(), "40 20 * * *", RecurringJobPolicy.SkipMissedOccurrences);
+
         // Hourly at :40, clear of the subscription pass at :05 and the tenants' own template syncs at :00: sends the platform's notice
         // templates to Meta and brings their review status back. A no-op until the platform WhatsApp number is set up.
         recurringJobs.AddOrUpdate<PlatformTemplateSyncJob>(

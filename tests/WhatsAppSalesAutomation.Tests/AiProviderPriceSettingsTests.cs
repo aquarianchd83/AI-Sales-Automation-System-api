@@ -47,11 +47,12 @@ public sealed class AiProviderPriceSettingsTests
             Assert.Equal("0", definition.DefaultValue);
         }
 
-        // The only other hidden settings are the per-group models, which have their own card (Model by task) on the AI Providers page, and the
+        // The only other hidden settings are the per-group models, which have their own card (Model by task) on the AI Providers page, the refresh bookkeeping (owned by the AI Provider Models page), and the
         // Meta app keys, which the Platform WhatsApp page owns so the active-mode copy stays in step.
         Assert.All(
             AppSettingCatalog.All.Where(d => d.HiddenInEditor
                 && !d.Key.StartsWith("AiProviders:TaskModels:", StringComparison.Ordinal)
+                && !d.Key.StartsWith("AiProviders:ModelRefresh:", StringComparison.Ordinal)
                 && d.Category != "WhatsApp"),
             d => Assert.Contains(d.Key, PriceKeys));
     }

@@ -307,6 +307,7 @@ public static class DependencyInjection
 
         // The Verify button on the AI Providers screen: lists each provider's models with the saved key. Loggers removed - it carries keys.
         services.AddHttpClient<IAiProviderVerifier, AiProviderVerifier>().RemoveAllLoggers();
+        services.AddHttpClient<IProviderModelLister, ProviderModelLister>().RemoveAllLoggers();
 
         services.AddHttpClient<AnthropicAiClient>();
         services.AddHttpClient<OpenAiAiClient>();
@@ -449,6 +450,7 @@ public static class DependencyInjection
         services.AddScoped<DataRetentionJob>();
         services.AddScoped<DatabaseSizeMonitorJob>();
         services.AddScoped<SecretHealthJob>();
+        services.AddScoped<AiModelRefreshJob>();
         services.AddScoped<WhatsAppSalesAutomation.Infrastructure.Maintenance.DatabaseSizeMonitorService>();
         services.Configure<WhatsAppSalesAutomation.Infrastructure.Maintenance.DatabaseSizeMonitorOptions>(configuration.GetSection("DatabaseSizeMonitor"));
         services.AddScoped<WhatsAppSalesAutomation.Application.Common.Interfaces.IDataRetentionService, WhatsAppSalesAutomation.Infrastructure.Maintenance.DataRetentionService>();

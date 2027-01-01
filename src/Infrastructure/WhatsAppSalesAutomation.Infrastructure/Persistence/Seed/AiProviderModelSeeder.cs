@@ -81,6 +81,9 @@ public static class AiProviderModelSeeder
         var db = services.GetRequiredService<ApplicationDbContext>();
 
         var current = await db.AiProviderModels.ToListAsync();
+        // Models a refresh removed because the provider retired them are not offered again.
+        var retired = WhatsAppSalesAutomation.Application.Platform.AiModelRefreshService.ParseRemoved(
+            await db.AppSettings.Where(a => a.Key == WhatsAppSalesAutomation.Application.Platform.AiModelRefreshService.RemovedKey).Select(a => a.Value).FirstOrDefaultAsync());
         var existing = current.Select(m => (m.Provider.ToLowerInvariant(), m.ModelId.ToLowerInvariant())).ToHashSet();
 
         // Models seeded before "Best for" existed get their recommendations now; one that already has any is left as the admin set it.
@@ -99,6 +102,9 @@ public static class AiProviderModelSeeder
         foreach (var s in Models)
         {
             if (existing.Contains((s.Provider.ToLowerInvariant(), s.ModelId.ToLowerInvariant())))
+                continue;
+
+            if (retired.Contains($"{s.Provider}/{s.ModelId}"))
                 continue;
 
             var makeDefault = s.IsDefault && hasDefault.Add((s.Provider.ToLowerInvariant(), s.Type));
