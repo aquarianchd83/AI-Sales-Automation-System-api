@@ -548,6 +548,51 @@ public class PlatformConversationService : IPlatformConversationService
             touched.Add(conversation.Id);
         }
 
+        // Coexistence (the platform number is also used on the WhatsApp Business app): messages typed on the phone and the shared chat history
+        // are only stored, so the whole conversation reads in Tenant Conversations. They never count as unread.
+        foreach (var synced in parsed.SyncedMessages ?? Array.Empty<WhatsAppSyncedMessage>())
+        {
+            if (string.IsNullOrEmpty(synced.WhatsAppMessageId)
+                || await _context.PlatformConversationMessages.AnyAsync(m => m.WhatsAppMessageId == synced.WhatsAppMessageId, cancellationToken))
+                continue;
+
+            var other = synced.CustomerPhone.Trim();
+            if (!PhoneNumberNormalizer.TryNormalize(other.StartsWith('+') ? other : "+" + other, out var phone))
+                continue;
+
+            var conversation = await _context.PlatformConversations.FirstOrDefaultAsync(c => c.PhoneE164 == phone, cancellationToken);
+            if (conversation is null)
+            {
+                conversation = new PlatformConversation { PhoneE164 = phone, TenantId = await FindTenantByPhoneAsync(phone, cancellationToken) };
+                _context.PlatformConversations.Add(conversation);
+            }
+
+            var at = synced.Timestamp == default ? _dateTime.UtcNow : DateTime.SpecifyKind(synced.Timestamp, DateTimeKind.Utc);
+            var body = !string.IsNullOrWhiteSpace(synced.TextBody) ? synced.TextBody : $"[{synced.MessageType} message - open it in the WhatsApp Business app]";
+
+            _context.PlatformConversationMessages.Add(new PlatformConversationMessage
+            {
+                ConversationId = conversation.Id,
+                Direction = synced.FromBusiness ? MessageDirection.Outbound : MessageDirection.Inbound,
+                Body = Truncate(body, 4096),
+                MessageType = "text",
+                Status = synced.FromBusiness ? MessageStatus.Sent : MessageStatus.Delivered,
+                WhatsAppMessageId = synced.WhatsAppMessageId,
+                SentAtUtc = at
+            });
+
+            if (!synced.FromBusiness && (conversation.LastInboundAtUtc is null || at > conversation.LastInboundAtUtc))
+                conversation.LastInboundAtUtc = at;
+            if (conversation.LastMessageAtUtc is null || at >= conversation.LastMessageAtUtc)
+            {
+                conversation.LastMessageAtUtc = at;
+                conversation.LastMessagePreview = Truncate(body, 200);
+            }
+
+            await _context.SaveChangesAsync(cancellationToken);
+            touched.Add(conversation.Id);
+        }
+
         foreach (var status in parsed.Statuses)
         {
             if (string.IsNullOrEmpty(status.WhatsAppMessageId))

@@ -51,6 +51,27 @@ public sealed class PlatformConversationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Coexistence_messages_typed_on_the_phone_and_chat_history_are_stored_without_unread_and_only_once()
+    {
+        var at = _h.Clock.UtcNow.AddHours(-2);
+        var parsed = new WhatsAppWebhookParseResult(
+            Array.Empty<InboundWhatsAppMessage>(), Array.Empty<WhatsAppStatusUpdate>(),
+            SyncedMessages: new[]
+            {
+                new WhatsAppSyncedMessage("wamid.h1", "919820098200", false, at, "text", "Price?", true),
+                new WhatsAppSyncedMessage("wamid.e1", "919820098200", true, at.AddMinutes(1), "text", "Sent from the phone", false),
+            });
+
+        await Service().RecordWebhookAsync(parsed);
+        await Service().RecordWebhookAsync(parsed); // redelivered
+
+        var row = Assert.Single(await Service().ListAsync(null));
+        Assert.Equal(0, row.UnreadCount);
+        var detail = await Service().GetAsync(row.Id, null, 50);
+        Assert.Equal(new[] { nameof(MessageDirection.Inbound), nameof(MessageDirection.Outbound) }, detail.Messages.Select(m => m.Direction));
+    }
+
+    [Fact]
     public async Task A_reply_lands_in_the_tenants_chat_opens_the_window_and_then_free_text_goes()
     {
         var chat = await Service().StartAsync(new StartPlatformConversationRequest(_tenant, null));
