@@ -60,4 +60,16 @@ public class PlatformDeliverySettingsController : ControllerBase
     [HttpPost("test-sms")]
     public async Task<ActionResult<DeliveryTestResultDto>> TestSms([FromBody] SendDeliveryTestRequest request, CancellationToken cancellationToken)
         => Ok(await _settings.TestSmsAsync(request, cancellationToken));
+
+    /// <summary>Returns the stored SMTP password in plain text for the eye icon. Super-admin only and audited (the value is never logged).</summary>
+    [HttpGet("smtp-password")]
+    public async Task<ActionResult<RevealedSecretDto>> RevealSmtpPassword(CancellationToken cancellationToken)
+    {
+        var value = await _settings.RevealSmtpPasswordAsync(cancellationToken);
+        await _auditService.LogAsync(
+            _currentUser.UserId ?? throw new InvalidOperationException("No authenticated user."), _currentUser.Email ?? string.Empty, PlatformAuditActions.SmtpPasswordRevealed,
+            details: "SMTP password shown on the Authentication Delivery page", cancellationToken: cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new RevealedSecretDto(value));
+    }
 }

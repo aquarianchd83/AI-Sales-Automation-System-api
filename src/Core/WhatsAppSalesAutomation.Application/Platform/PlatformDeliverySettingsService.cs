@@ -41,6 +41,8 @@ public record SendDeliveryTestRequest(UpdatePlatformDeliverySettingsRequest Sett
 
 public record DeliveryTestResultDto(bool Success, string Message);
 
+public record RevealedSecretDto(string Value);
+
 /// <summary>What an email test needs. The password is already resolved (the form's, or the stored one).</summary>
 public record DeliveryEmailSettings(string Host, int Port, string User, string Password, string From, bool EnableSsl);
 
@@ -65,6 +67,9 @@ public interface IPlatformDeliverySettingsService
     Task<DeliveryTestResultDto> TestEmailAsync(SendDeliveryTestRequest request, CancellationToken cancellationToken = default);
 
     Task<DeliveryTestResultDto> TestSmsAsync(SendDeliveryTestRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>The stored SMTP password in plain text, for the eye icon on the Platform Super Admin page. Empty when none is stored.</summary>
+    Task<string> RevealSmtpPasswordAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -175,6 +180,9 @@ public class PlatformDeliverySettingsService : IPlatformDeliverySettingsService
             authKey, request.Settings.SmsOtpTemplateId.Trim(),
             string.IsNullOrWhiteSpace(request.Settings.SmsBaseUrl) ? DefaultSmsBaseUrl : request.Settings.SmsBaseUrl.Trim()), phone, cancellationToken);
     }
+
+    public async Task<string> RevealSmtpPasswordAsync(CancellationToken cancellationToken = default) =>
+        Get(await _store.GetAllAsync(cancellationToken), SmtpPasswordKey);
 
     private static ValidationException Problem(string property, string message) =>
         new(new[] { new FluentValidation.Results.ValidationFailure(property, message) });
