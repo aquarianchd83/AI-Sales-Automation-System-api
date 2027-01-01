@@ -89,7 +89,8 @@ public class WhatsAppWebhookParser : IWhatsAppWebhookParser
                         ParseUnixTimestamp(m.Timestamp),
                         m.Type ?? "unknown",
                         // A tapped quick-reply or reply button, or a chosen list row, is not typed text, but the words on it are what the customer said.
-                        m.Text?.Body ?? m.Interactive?.ButtonReply?.Title ?? m.Interactive?.ListReply?.Title ?? m.Button?.Text));
+                        m.Text?.Body ?? m.Interactive?.ButtonReply?.Title ?? m.Interactive?.ListReply?.Title ?? m.Button?.Text,
+                        m.Reaction?.Emoji));
                 }
 
                 foreach (var s in value.Statuses ?? Enumerable.Empty<MetaStatus>())
@@ -225,6 +226,16 @@ public class WhatsAppWebhookParser : IWhatsAppWebhookParser
         /// <summary>Type "button": the customer tapped a quick-reply button on a template.</summary>
         [JsonPropertyName("button")]
         public MetaButton? Button { get; set; }
+
+        /// <summary>Type "reaction": the customer reacted to one of our messages with an emoji (empty emoji = reaction removed).</summary>
+        [JsonPropertyName("reaction")]
+        public MetaReaction? Reaction { get; set; }
+    }
+
+    private class MetaReaction
+    {
+        [JsonPropertyName("emoji")]
+        public string? Emoji { get; set; }
     }
 
     private class MetaInteractive

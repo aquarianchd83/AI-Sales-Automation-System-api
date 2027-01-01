@@ -47,7 +47,8 @@ public record InboundWhatsAppMessage(
     string? ContactName,
     DateTime Timestamp,
     string MessageType,
-    string? TextBody);
+    string? TextBody,
+    string? ReactionEmoji = null);
 
 /// <summary>
 /// <paramref name="Status"/> is Meta's raw status string: "sent", "delivered", "read" or "failed".

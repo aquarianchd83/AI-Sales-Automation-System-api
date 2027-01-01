@@ -67,11 +67,11 @@ public sealed class PlatformConversationServiceTests : IDisposable
         Assert.Equal("Ravi", row.ContactName);
 
         var sent = await Service().SendAsync(chat.Id, new SendPlatformConversationMessageRequest("Aapka campaign ready hai", null, null, null), null, "admin@x.com");
-        Assert.Equal(MessageStatus.Sent, sent.Status);
+        Assert.Equal(nameof(MessageStatus.Sent), sent.Status);
         Assert.Single(_sender.Texts);
 
         var detail = await Service().GetAsync(chat.Id, null, 50);
-        Assert.Equal(new[] { MessageDirection.Inbound, MessageDirection.Outbound }, detail.Messages.Select(m => m.Direction));
+        Assert.Equal(new[] { nameof(MessageDirection.Inbound), nameof(MessageDirection.Outbound) }, detail.Messages.Select(m => m.Direction));
         Assert.Equal(0, (await Service().ListAsync(null)).Single().UnreadCount); // opening it marked it read
 
         // A day later the window has closed again.
@@ -108,7 +108,7 @@ public sealed class PlatformConversationServiceTests : IDisposable
         var chat = await Service().StartAsync(new StartPlatformConversationRequest(_tenant, null));
         var sent = await Service().SendAsync(chat.Id, new SendPlatformConversationMessageRequest(null, template.Id, null, "Campaign paused hai."), null, "admin@x.com");
 
-        Assert.Equal(MessageStatus.Sent, sent.Status);
+        Assert.Equal(nameof(MessageStatus.Sent), sent.Status);
         Assert.Equal("platform_admin_message", sent.TemplateName);
         Assert.Contains("Hi Acme Traders,", sent.Body);
         Assert.Contains("Campaign paused hai.", sent.Body);
@@ -138,7 +138,7 @@ public sealed class PlatformConversationServiceTests : IDisposable
 
         var sent = await Service().SendAsync(chat.Id, new SendPlatformConversationMessageRequest("Hello", null, null, null), null, null);
 
-        Assert.Equal(MessageStatus.Failed, sent.Status);
+        Assert.Equal(nameof(MessageStatus.Failed), sent.Status);
         Assert.Contains("24-hour window", sent.ErrorMessage);
     }
 
@@ -186,7 +186,7 @@ public sealed class PlatformConversationServiceTests : IDisposable
         Assert.Contains("+919800011111", invite.EmailBody);
 
         var sent = await service.SendInviteEmailAsync(chat.Id, new SendPlatformConversationInviteRequest("Aapka campaign paused hai."), null, "admin@x.com");
-        Assert.Equal(MessageStatus.Sent, sent.Status);
+        Assert.Equal(nameof(MessageStatus.Sent), sent.Status);
         Assert.Equal("email", sent.MessageType);
         var (to, body) = Assert.Single(mails);
         Assert.Equal("owner@acme.in", to);
