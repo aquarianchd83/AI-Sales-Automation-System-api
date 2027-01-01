@@ -32,6 +32,7 @@ public class WhatsAppWebhookParser : IWhatsAppWebhookParser
         var messages = new List<InboundWhatsAppMessage>();
         var statuses = new List<WhatsAppStatusUpdate>();
         var quality = new List<WhatsAppQualityUpdate>();
+        var synced = new List<WhatsAppSyncedMessage>();
         string? phoneNumberId = null;
         string? wabaId = null;
 
@@ -64,6 +65,30 @@ public class WhatsAppWebhookParser : IWhatsAppWebhookParser
                     quality.Add(new WhatsAppQualityUpdate(
                         value.DisplayPhoneNumber ?? string.Empty, value.Event, value.CurrentLimit, value.QualityRating));
                     continue;
+                }
+
+                // Coexistence (number also on the WhatsApp Business app): echoes of messages typed on the phone, and the chat history.
+                phoneNumberId ??= value.Metadata?.PhoneNumberId;
+                foreach (var echo in value.MessageEchoes ?? Enumerable.Empty<MetaMessage>())
+                {
+                    if (echo.Id is null || echo.To is null)
+                        continue;
+                    synced.Add(new WhatsAppSyncedMessage(echo.Id, echo.To, true, ParseUnixTimestamp(echo.Timestamp),
+                        echo.Type ?? "unknown", echo.Text?.Body, false));
+                }
+                foreach (var thread in value.History?.SelectMany(h => h.Threads ?? new List<MetaHistoryThread>()) ?? Enumerable.Empty<MetaHistoryThread>())
+                {
+                    if (thread.Id is null)
+                        continue;
+                    foreach (var hm in thread.Messages ?? new List<MetaMessage>())
+                    {
+                        if (hm.Id is null)
+                            continue;
+                        // In a thread, the thread id is the customer; a message not from them was written by the business.
+                        var fromBusiness = !string.Equals(hm.From, thread.Id, StringComparison.Ordinal);
+                        synced.Add(new WhatsAppSyncedMessage(hm.Id, thread.Id, fromBusiness, ParseUnixTimestamp(hm.Timestamp),
+                            hm.Type ?? "unknown", hm.Text?.Body, true));
+                    }
                 }
 
                 // Meta sends the same metadata.phone_number_id on every change under an entry - the
@@ -103,7 +128,7 @@ public class WhatsAppWebhookParser : IWhatsAppWebhookParser
             }
         }
 
-        return new WhatsAppWebhookParseResult(messages, statuses, phoneNumberId, quality, wabaId);
+        return new WhatsAppWebhookParseResult(messages, statuses, phoneNumberId, quality, wabaId, SyncedMessages: synced);
     }
 
     /// <summary>Meta sends Unix epoch seconds as a string. Falls back to now on anything else rather
@@ -179,6 +204,27 @@ public class WhatsAppWebhookParser : IWhatsAppWebhookParser
 
         [JsonPropertyName("statuses")]
         public List<MetaStatus>? Statuses { get; set; }
+
+        [JsonPropertyName("message_echoes")]
+        public List<MetaMessage>? MessageEchoes { get; set; }
+
+        [JsonPropertyName("history")]
+        public List<MetaHistory>? History { get; set; }
+    }
+
+    private class MetaHistory
+    {
+        [JsonPropertyName("threads")]
+        public List<MetaHistoryThread>? Threads { get; set; }
+    }
+
+    private class MetaHistoryThread
+    {
+        [JsonPropertyName("id")]
+        public string? Id { get; set; }
+
+        [JsonPropertyName("messages")]
+        public List<MetaMessage>? Messages { get; set; }
     }
 
     private class MetaMetadata
@@ -209,6 +255,10 @@ public class WhatsAppWebhookParser : IWhatsAppWebhookParser
 
         [JsonPropertyName("from")]
         public string? From { get; set; }
+
+        /// <summary>Set on a message echo (<c>smb_message_echoes</c>): the customer the business wrote to.</summary>
+        [JsonPropertyName("to")]
+        public string? To { get; set; }
 
         [JsonPropertyName("timestamp")]
         public string? Timestamp { get; set; }
