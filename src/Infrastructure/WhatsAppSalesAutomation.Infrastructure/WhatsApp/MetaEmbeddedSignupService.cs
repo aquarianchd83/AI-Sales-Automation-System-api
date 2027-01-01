@@ -234,6 +234,12 @@ public class MetaEmbeddedSignupService : IMetaEmbeddedSignupService
 
         // 6. The rest, from the stored state - the same path "Resume" takes.
         var rest = await InspectAsync(row, token, repair: true, cancellationToken);
+
+        // Coexistence: the number stays on the WhatsApp Business app, so Meta must be asked for its contacts and chat history now
+        // (it only answers within 24 hours of onboarding). The answer arrives later as webhooks. Never fails the connection.
+        if (request.Coexistence && rest.Status == MetaSignupResultDto.Completed)
+            await RequestCoexistenceSyncAsync(tenantId, row.PhoneNumberId, token, cancellationToken);
+
         return rest with { Steps = Merge(steps, rest.Steps) };
     }
 
@@ -499,6 +505,19 @@ public class MetaEmbeddedSignupService : IMetaEmbeddedSignupService
             e.TryGetProperty("display_phone_number", out var d) ? d.GetString() : null,
             e.TryGetProperty("verified_name", out var v) ? v.GetString() : null,
             e.TryGetProperty("status", out var s) ? s.GetString() : null);
+    }
+
+    /// <summary>Asks Meta to send the Business app's contacts and chat history for a coexistence number. Best effort: a refusal is
+    /// logged and the connection is still good (messages sent and received from now on are synced regardless).</summary>
+    private async Task RequestCoexistenceSyncAsync(Guid tenantId, string phoneNumberId, string token, CancellationToken cancellationToken)
+    {
+        foreach (var syncType in new[] { "smb_app_state_sync", "history" })
+        {
+            var body = JsonSerializer.Serialize(new { messaging_product = "whatsapp", sync_type = syncType });
+            var call = await SendAsync(HttpMethod.Post, $"{Uri.EscapeDataString(phoneNumberId)}/smb_app_data", token, body, cancellationToken);
+            if (call.Error is not null)
+                LogMetaFailure(tenantId, "coexistence-sync:" + syncType, call.Error);
+        }
     }
 
     /// <summary>Registers the number with the Cloud API. Meta needs a 6-digit two-step-verification PIN for it; one is

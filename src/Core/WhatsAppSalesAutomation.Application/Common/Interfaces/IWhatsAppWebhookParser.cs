@@ -27,7 +27,23 @@ public record WhatsAppWebhookParseResult(
     string? PhoneNumberId = null,
     IReadOnlyList<WhatsAppQualityUpdate>? QualityUpdates = null,
     string? WabaId = null,
-    string Provider = WhatsAppProviders.Meta);
+    string Provider = WhatsAppProviders.Meta,
+    IReadOnlyList<WhatsAppSyncedMessage>? SyncedMessages = null);
+
+/// <summary>
+/// A message Meta reports for a number that is also used on the WhatsApp Business app (coexistence): either an echo of a message the
+/// business typed on the phone (<c>smb_message_echoes</c>) or a message from the chat history shared at onboarding (<c>history</c>).
+/// <paramref name="CustomerPhone"/> is the customer's raw digit string; <paramref name="FromBusiness"/> says which side wrote it.
+/// <paramref name="IsHistory"/> separates old chat history from live echoes.
+/// </summary>
+public record WhatsAppSyncedMessage(
+    string WhatsAppMessageId,
+    string CustomerPhone,
+    bool FromBusiness,
+    DateTime Timestamp,
+    string MessageType,
+    string? TextBody,
+    bool IsHistory);
 
 /// <summary>One <c>phone_number_quality_update</c>. <paramref name="Event"/> is Meta's event name (FLAGGED, UNFLAGGED, DOWNGRADE,
 /// UPGRADE, ONBOARDING); <paramref name="QualityRating"/> is a GREEN/YELLOW/RED value if the payload carried one, else null.

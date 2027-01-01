@@ -110,6 +110,9 @@ public class InboundWebhookProcessor : IInboundWebhookProcessor
             foreach (var message in parsed.Messages)
                 processedAnything |= await ProcessInboundMessageAsync(tenantId, message, parsed.Provider, cancellationToken);
 
+            foreach (var synced in parsed.SyncedMessages ?? Array.Empty<WhatsAppSyncedMessage>())
+                processedAnything |= await ProcessSyncedMessageAsync(tenantId, synced, parsed.Provider, cancellationToken);
+
             webhookEvent.WhatsAppMessageId ??= parsed.Messages.FirstOrDefault()?.WhatsAppMessageId
                 ?? parsed.Statuses.FirstOrDefault()?.WhatsAppMessageId;
 
@@ -256,6 +259,67 @@ public class InboundWebhookProcessor : IInboundWebhookProcessor
             MessageStatus.Failed => current is MessageStatus.Queued or MessageStatus.Sent,
             _ => false
         };
+    }
+
+    /// <summary>
+    /// Coexistence: a message written on the WhatsApp Business app (echo) or a message of the chat history shared at onboarding. It is
+    /// only stored, so the tenant can read the whole conversation in the web app: no AI reply, no opt-out or consent handling, no
+    /// campaign-reply marking and no notification (these are not new messages the customer just sent).
+    /// </summary>
+    private async Task<bool> ProcessSyncedMessageAsync(Guid tenantId, WhatsAppSyncedMessage synced, string provider, CancellationToken cancellationToken)
+    {
+        if (await _context.Messages.AnyAsync(m => m.Provider == provider && m.WhatsAppMessageId == synced.WhatsAppMessageId, cancellationToken))
+            return false;
+
+        if (!PhoneNumberNormalizer.TryNormalize(synced.CustomerPhone, out var phoneNumber))
+            phoneNumber = synced.CustomerPhone.StartsWith('+') ? synced.CustomerPhone : $"+{synced.CustomerPhone}";
+
+        var customer = await _context.Customers.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => c.TenantId == tenantId && c.PhoneNumberE164 == phoneNumber, cancellationToken);
+        if (customer is null)
+        {
+            customer = new Customer
+            {
+                PhoneNumberE164 = phoneNumber,
+                Source = "WhatsApp Business app",
+                OptInStatus = await WhatsAppSalesAutomation.Application.Customers.ConsentPolicy.InitialStatusAsync(_context, tenantId, cancellationToken)
+            };
+            _context.Customers.Add(customer);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        else if (customer.IsDeleted)
+        {
+            customer.IsDeleted = false;
+            customer.DeletedAt = null;
+        }
+
+        var conversationId = await _conversations.GetOrCreateActiveConversationIdAsync(customer.Id, cancellationToken);
+        var conversation = await _context.Conversations.FirstAsync(c => c.Id == conversationId, cancellationToken);
+        if (conversation.LastMessageAt is null || synced.Timestamp > conversation.LastMessageAt)
+            conversation.LastMessageAt = synced.Timestamp;
+        if (!synced.FromBusiness && (conversation.LastInboundMessageAt is null || synced.Timestamp > conversation.LastInboundMessageAt))
+            conversation.LastInboundMessageAt = synced.Timestamp;
+
+        var text = synced.TextBody;
+        if (text is null && !string.Equals(synced.MessageType, "text", StringComparison.OrdinalIgnoreCase))
+            text = $"[{synced.MessageType} message - open it in the WhatsApp Business app]";
+
+        _context.Messages.Add(new Message
+        {
+            CustomerId = customer.Id,
+            ConversationId = conversationId,
+            Direction = synced.FromBusiness ? MessageDirection.Outbound : MessageDirection.Inbound,
+            MessageType = MessageType.Text,
+            Text = text,
+            WhatsAppMessageId = synced.WhatsAppMessageId,
+            Provider = provider,
+            IdempotencyKey = provider == WhatsAppProviders.Meta ? $"synced:{synced.WhatsAppMessageId}" : $"synced:{provider}:{synced.WhatsAppMessageId}",
+            Status = synced.FromBusiness ? MessageStatus.Sent : MessageStatus.Delivered,
+            SentAt = synced.Timestamp,
+            DeliveredAt = synced.FromBusiness ? null : synced.Timestamp
+        });
+        await _context.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
     private async Task<bool> ProcessInboundMessageAsync(Guid tenantId, InboundWhatsAppMessage inbound, string provider, CancellationToken cancellationToken)

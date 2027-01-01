@@ -87,6 +87,8 @@ public record MetaSignupClientConfigDto(
 /// What the browser reports after Meta's popup closes. <see cref="Code"/> is the one-time authorization code from
 /// FB.login; <see cref="WabaId"/>/<see cref="PhoneNumberId"/> come from Meta's WA_EMBEDDED_SIGNUP message (the backend
 /// looks them up itself when they are missing). <see cref="ClientEvent"/> is "FINISH", "CANCEL" or "ERROR".
+/// <see cref="Coexistence"/> is true when the tenant kept the number on the WhatsApp Business app (Meta's coexistence mode): the number is then
+/// already registered on the phone, so this service asks Meta to send its contacts and chat history instead of registering it.
 /// None of this is trusted on its own - the code is exchanged server-side and the assets are re-read with the token it yields.
 /// </summary>
 public record CompleteMetaSignupRequest(
@@ -95,7 +97,8 @@ public record CompleteMetaSignupRequest(
     string? PhoneNumberId,
     string? ClientEvent,
     string? ClientStep,
-    string? ClientErrorMessage);
+    string? ClientErrorMessage,
+    bool Coexistence = false);
 
 /// <summary>One template as Meta holds it. Status is plain English: Approved, Awaiting Meta or Rejected.</summary>
 public record MetaTemplateItemDto(string Name, string Language, string Status, string Note);
