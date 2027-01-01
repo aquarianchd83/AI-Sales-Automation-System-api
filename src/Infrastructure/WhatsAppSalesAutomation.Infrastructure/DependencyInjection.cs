@@ -247,6 +247,9 @@ public static class DependencyInjection
         services.AddHttpClient<ITenantWhatsAppConnectionVerifier, TenantWhatsAppConnectionVerifier>()
             .RemoveAllLoggers();
 
+        // Display name (read + request change): token in a header, loggers off.
+        services.AddHttpClient<ITenantWhatsAppDisplayName, TenantWhatsAppDisplayName>().RemoveAllLoggers();
+
         // "Connect with Meta" (Embedded Signup): exchanges the one-time code, which takes the App Secret in the query - loggers off.
         services.AddHttpClient<WhatsAppSalesAutomation.Application.MetaOnboarding.IMetaEmbeddedSignupService, MetaEmbeddedSignupService>()
             .RemoveAllLoggers();
@@ -463,6 +466,7 @@ public static class DependencyInjection
         services.AddHttpClient<WhatsAppSalesAutomation.Application.Platform.IMetaSetupChecklistService, WhatsAppSalesAutomation.Infrastructure.WhatsApp.MetaSetupChecklistService>().RemoveAllLoggers();
         services.AddScoped<WhatsAppSalesAutomation.Application.Platform.IWebhookActivityRecorder, WhatsAppSalesAutomation.Infrastructure.WhatsApp.WebhookActivityRecorder>();
         services.AddHttpClient<WhatsAppSalesAutomation.Application.Platform.IPlatformWhatsAppVerifier, WhatsAppSalesAutomation.Infrastructure.Notifications.PlatformWhatsAppVerifier>().RemoveAllLoggers();
+        services.AddHttpClient<IPlatformWhatsAppDisplayName, WhatsAppSalesAutomation.Infrastructure.Notifications.PlatformWhatsAppDisplayName>().RemoveAllLoggers();
         services.AddScoped<WhatsAppSalesAutomation.Application.Notifications.IPlatformWhatsAppTemplateAdmin>(sp => sp.GetRequiredService<WhatsAppSalesAutomation.Infrastructure.Notifications.PlatformWhatsAppSender>());
         services.AddScoped<PlatformTemplateSyncJob>();
         // Razorpay: orders, payments, capture and refunds go through Razorpay's MCP server (RazorpayMcpGateway, Razorpay:Transport = Mcp by default);

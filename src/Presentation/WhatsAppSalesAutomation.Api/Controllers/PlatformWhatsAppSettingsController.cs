@@ -83,6 +83,17 @@ public class PlatformWhatsAppSettingsController : ControllerBase
     public async Task<ActionResult<DeliveryTestResultDto>> Verify([FromServices] IPlatformWhatsAppVerifier verifier, CancellationToken cancellationToken)
         => Ok(await verifier.VerifyAsync(cancellationToken));
 
+    /// <summary>The business name shown for the platform number and where Meta's approval stands. Always 200.</summary>
+    [HttpGet("display-name")]
+    public async Task<ActionResult<WhatsAppDisplayNameDto>> GetDisplayName([FromServices] IPlatformWhatsAppDisplayName displayName, CancellationToken cancellationToken)
+        => Ok(await displayName.GetAsync(cancellationToken));
+
+    /// <summary>Asks Meta to change the platform number's display name. Always 200: the message says what happened.</summary>
+    [HttpPost("display-name")]
+    public async Task<ActionResult<WhatsAppDisplayNameDto>> RequestDisplayName(
+        [FromBody] RequestWhatsAppDisplayNameRequest request, [FromServices] IPlatformWhatsAppDisplayName displayName, CancellationToken cancellationToken)
+        => Ok(await displayName.RequestAsync(request.DisplayName, cancellationToken));
+
     /// <summary>Sends Meta's sample template from the saved number to prove the credentials work. Always 200: the result says whether it worked.</summary>
     [HttpPost("test")]
     public async Task<ActionResult<DeliveryTestResultDto>> Test([FromBody] SendPlatformWhatsAppTestRequest request, CancellationToken cancellationToken)

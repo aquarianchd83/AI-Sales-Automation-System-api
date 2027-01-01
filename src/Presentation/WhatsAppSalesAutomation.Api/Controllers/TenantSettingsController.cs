@@ -126,6 +126,18 @@ public class TenantSettingsController : ControllerBase
         [FromServices] ITenantWhatsAppConnectionVerifier verifier, CancellationToken cancellationToken)
         => Ok(await verifier.VerifyAsync(RequireTenantId(), cancellationToken));
 
+    /// <summary>The business name customers see on WhatsApp and where Meta's approval stands. Always 200.</summary>
+    [HttpGet("whatsapp/display-name")]
+    public async Task<ActionResult<WhatsAppDisplayNameDto>> GetWhatsAppDisplayName(
+        [FromServices] ITenantWhatsAppDisplayName displayName, CancellationToken cancellationToken)
+        => Ok(await displayName.GetAsync(RequireTenantId(), cancellationToken));
+
+    /// <summary>Asks Meta to change the display name. Meta reviews it, which takes a few days. Always 200: the message says what happened.</summary>
+    [HttpPost("whatsapp/display-name")]
+    public async Task<ActionResult<WhatsAppDisplayNameDto>> RequestWhatsAppDisplayName(
+        [FromBody] RequestWhatsAppDisplayNameRequest request, [FromServices] ITenantWhatsAppDisplayName displayName, CancellationToken cancellationToken)
+        => Ok(await displayName.RequestAsync(RequireTenantId(), request.DisplayName, cancellationToken));
+
     /// <summary>Whether Meta shows a payment method on the tenant's WhatsApp Business Account. Meta refuses to send until one is added. Always 200.</summary>
     [HttpGet("whatsapp/payment-status")]
     public async Task<ActionResult<WhatsAppPaymentStatusDto>> GetWhatsAppPaymentStatus(
