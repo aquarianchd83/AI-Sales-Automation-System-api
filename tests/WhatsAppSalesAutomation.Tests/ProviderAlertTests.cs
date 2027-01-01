@@ -169,3 +169,16 @@ public sealed class ProviderAlertServiceTests : IDisposable
         }
     }
 }
+
+public sealed class PaymentBlockedAgentMessageTests
+{
+    [Fact]
+    public void An_agent_sees_a_plain_reason_and_next_step_when_Meta_refuses_for_payment()
+    {
+        var text = WhatsAppSalesAutomation.Application.Platform.DeliveryFailureReasons.ExplainRaw("(#131042) Business eligibility payment issue");
+
+        Assert.NotNull(text);
+        Assert.Contains("no payment method", text);
+        Assert.Contains("Ask your admin", text);
+    }
+}

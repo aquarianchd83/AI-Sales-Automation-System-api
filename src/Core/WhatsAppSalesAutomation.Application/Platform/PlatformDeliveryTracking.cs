@@ -110,7 +110,7 @@ public static class DeliveryFailureReasons
         "131037" => "The display name of this WhatsApp number has not been approved by Meta yet, so free-text messages cannot be sent. Check the display name status in Meta (WhatsApp Manager > Phone numbers), wait for approval, then try again.",
         "131030" => "This phone number is not on the allowed recipients list of the Meta app, which is still in test mode. Add the number in Meta (WhatsApp > API setup > To), or switch the app to Live, then try again.",
         "131031" or "131045" or "131005" => "The tenant's WhatsApp account is locked, restricted or not registered properly. Check the WhatsApp connection.",
-        "131042" => "There is a payment problem on the Meta account (payment method missing or credit used up). Check it in Meta Business Manager.",
+        "131042" => "Meta could not send this message because the WhatsApp Business Account has no payment method or its Meta credit is used up. Ask your admin to add a payment method or top up credit at Meta (WhatsApp Manager > Payment settings), then try again.",
         "132000" or "132012" => "The values filled into the template (name, details) do not match what the template expects.",
         "132001" => "This template does not exist on Meta (it was deleted or the name is wrong).",
         "132005" or "132007" or "132016" => "Meta has blocked this template (policy or disabled). Change the template and get it approved again.",
