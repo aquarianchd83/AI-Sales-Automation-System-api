@@ -28,6 +28,8 @@ public class ConversationService : IConversationService
 
     private readonly ITemplateSendPolicy? _templatePolicy;
 
+    private readonly WhatsAppSalesAutomation.Application.Platform.IProviderAlertService? _providerAlerts;
+
     public ConversationService(
         IApplicationDbContext context,
         IDateTimeProvider dateTime,
@@ -37,8 +39,10 @@ public class ConversationService : IConversationService
         IValidator<SendConversationMessageRequest> sendValidator,
         IQuotaGate quota,
         IMediaStorageService? mediaStorage = null,
-        ITemplateSendPolicy? templatePolicy = null)
+        ITemplateSendPolicy? templatePolicy = null,
+        WhatsAppSalesAutomation.Application.Platform.IProviderAlertService? providerAlerts = null)
     {
+        _providerAlerts = providerAlerts;
         _templatePolicy = templatePolicy;
         _quota = quota;
         _mediaStorage = mediaStorage;
@@ -318,6 +322,12 @@ public class ConversationService : IConversationService
         {
             message.Status = MessageStatus.Failed;
             message.FailureReason = result.ErrorMessage;
+
+            // An agent's reply refused for lack of Meta payment: tell the platform admin and the tenant now, not only when a campaign hits it too.
+            if (_providerAlerts is not null && WhatsAppSalesAutomation.Application.Platform.ProviderBillingErrors.IsMetaPaymentBlocked(result.ErrorMessage))
+                await _providerAlerts.ReportAsync(
+                    WhatsAppSalesAutomation.Application.Platform.ProviderNames.MetaWhatsApp,
+                    WhatsAppSalesAutomation.Application.Platform.ProviderAlertKinds.PaymentBlocked, conversation.TenantId, result.ErrorMessage, cancellationToken);
 
             if (templateCategory is not null)
                 await _quota.ReleaseAsync(conversation.TenantId, $"wa:{idempotencyKey}:1", cancellationToken);
