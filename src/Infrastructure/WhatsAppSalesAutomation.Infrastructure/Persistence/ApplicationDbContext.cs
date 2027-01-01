@@ -246,6 +246,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, Applicati
     public DbSet<PlatformNotification> PlatformNotifications => Set<PlatformNotification>();
 
     public DbSet<PlatformTicket> PlatformTickets => Set<PlatformTicket>();
+    public DbSet<ProviderAlert> ProviderAlerts => Set<ProviderAlert>();
 
     public DbSet<PlatformConversation> PlatformConversations => Set<PlatformConversation>();
 

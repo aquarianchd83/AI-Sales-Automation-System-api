@@ -67,5 +67,8 @@ public enum TenantNotificationKind
     WhatsAppSessionDisconnected = 30,
     // Not a notice: the template a platform admin starts (or re-opens) a WhatsApp chat with a tenant on the Tenant conversations page, when the
     // 24-hour window is closed and free text would not be delivered. Never raised as a TenantNotification.
-    AdminConversation = 31
+    AdminConversation = 31,
+    // Meta will not send this tenant's WhatsApp messages because its WhatsApp Business Account has no payment method or its Meta credit is used up. The
+    // wallet is the tenant's own at Meta, so only the tenant can fix it. Stored as text, so no migration.
+    WhatsAppPaymentBlocked = 32
 }

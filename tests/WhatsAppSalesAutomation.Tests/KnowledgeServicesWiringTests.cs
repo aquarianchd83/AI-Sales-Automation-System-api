@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using WhatsAppSalesAutomation.Api.Controllers;
@@ -33,6 +35,18 @@ namespace WhatsAppSalesAutomation.Tests;
 /// </summary>
 public class KnowledgeServicesWiringTests
 {
+    private sealed class WiringHostEnvironment : IWebHostEnvironment
+    {
+        private static readonly string Root = Path.Combine(Path.GetTempPath(), "wiring-host-" + Guid.NewGuid().ToString("N"));
+
+        public string ApplicationName { get; set; } = "Wiring";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+        public string ContentRootPath { get; set; } = Root;
+        public string EnvironmentName { get; set; } = "Development";
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+        public string WebRootPath { get; set; } = Root;
+    }
+
     private static ServiceProvider BuildProvider()
     {
         var configuration = new ConfigurationBuilder()
@@ -48,6 +62,8 @@ public class KnowledgeServicesWiringTests
         var services = new ServiceCollection();
         services.AddLogging(b => b.SetMinimumLevel(LogLevel.Critical));
         services.AddSingleton<IConfiguration>(configuration);
+        // The host supplies this in the real app; the provider-alert service reaches media storage through the platform notifiers, which need it.
+        services.AddSingleton<IWebHostEnvironment>(new WiringHostEnvironment());
         services.AddApplication(configuration);
         services.AddInfrastructure(configuration);
 

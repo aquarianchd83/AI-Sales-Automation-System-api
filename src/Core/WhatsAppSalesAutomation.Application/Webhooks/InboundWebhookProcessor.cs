@@ -31,6 +31,8 @@ public class InboundWebhookProcessor : IInboundWebhookProcessor
     private readonly ILogger<InboundWebhookProcessor> _logger;
     private readonly IConsentInvitationService _consent;
 
+    private readonly WhatsAppSalesAutomation.Application.Platform.IProviderAlertService? _providerAlerts;
+
     public InboundWebhookProcessor(
         IApplicationDbContext context,
         IDateTimeProvider dateTime,
@@ -40,8 +42,10 @@ public class InboundWebhookProcessor : IInboundWebhookProcessor
         INotificationService notifications,
         ITenantContext tenantContext,
         ILogger<InboundWebhookProcessor> logger,
-        IConsentInvitationService consent)
+        IConsentInvitationService consent,
+        WhatsAppSalesAutomation.Application.Platform.IProviderAlertService? providerAlerts = null)
     {
+        _providerAlerts = providerAlerts;
         _consent = consent;
         _context = context;
         _dateTime = dateTime;
@@ -194,6 +198,17 @@ public class InboundWebhookProcessor : IInboundWebhookProcessor
             // looked identical to a message that simply never advanced. Falls back to any reason
             // already on the row rather than clobbering it with null if Meta ever omits errors.
             message.FailureReason = status.FailureReason ?? message.FailureReason;
+
+        // Meta's payment refusal (131042) arrives here, not on the send call: tell the platform admin and the tenant. A delivered message shows it works again.
+        if (_providerAlerts is not null)
+        {
+            if (newStatus == MessageStatus.Failed && WhatsAppSalesAutomation.Application.Platform.ProviderBillingErrors.IsMetaPaymentBlocked(status.FailureReason))
+                await _providerAlerts.ReportAsync(
+                    WhatsAppSalesAutomation.Application.Platform.ProviderNames.MetaWhatsApp,
+                    WhatsAppSalesAutomation.Application.Platform.ProviderAlertKinds.PaymentBlocked, message.TenantId, status.FailureReason, cancellationToken);
+            else if (newStatus is MessageStatus.Delivered or MessageStatus.Read)
+                await _providerAlerts.ResolveIfOpenAsync(WhatsAppSalesAutomation.Application.Platform.ProviderNames.MetaWhatsApp, message.TenantId, cancellationToken);
+        }
 
         return StatusApplyOutcome.Applied;
     }

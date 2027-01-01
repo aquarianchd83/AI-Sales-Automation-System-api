@@ -1,3 +1,4 @@
+using WhatsAppSalesAutomation.Application.Ai.Tasks;
 using WhatsAppSalesAutomation.Application.Common.Interfaces;
 
 namespace WhatsAppSalesAutomation.Infrastructure.Ai;
@@ -13,7 +14,7 @@ namespace WhatsAppSalesAutomation.Infrastructure.Ai;
 /// </summary>
 internal static class AiClientFailure
 {
-    public static AiReplyResult Result(string modelUsed, TimeSpan elapsed, string? existingSummary) => new(
+    public static AiReplyResult Result(string modelUsed, TimeSpan elapsed, string? existingSummary, int? status = null, string? providerBody = null) => new(
         ResponseText: string.Empty,
         // Unknown, not "ProviderError": intents are a closed enum now, and a value outside it would
         // simply fail to parse everywhere downstream. Zero confidence is what actually drives the
@@ -27,5 +28,7 @@ internal static class AiClientFailure
         CompletionTokens: null,
         LatencyMs: (int)elapsed.TotalMilliseconds,
         CitedChunkIds: Array.Empty<Guid>(),
-        ProviderFailed: true);
+        ProviderFailed: true,
+        FailureStatus: status,
+        FailureText: AiLogScrubber.Scrub(providerBody, 400));
 }

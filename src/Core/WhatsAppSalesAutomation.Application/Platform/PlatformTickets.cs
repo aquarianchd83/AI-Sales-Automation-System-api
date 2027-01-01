@@ -97,6 +97,9 @@ public interface IPlatformSetupAlerts
     /// <summary>The platform's AI (chat or embedding) provider is Simulated. A ticket is already open for it? Then nothing more is sent, so a tenant
     /// who keeps retrying does not flood the owner.</summary>
     Task ReportSimulatedAiAsync(Guid tenantId, string area, CancellationToken cancellationToken = default);
+
+    /// <summary>Sends one short notice to the product owner's WhatsApp number(s) from the platform number. Returns a one-line note saying how it went; never throws.</summary>
+    Task<string> SendOwnerWhatsAppAsync(string tenantName, string title, string message, CancellationToken cancellationToken = default);
 }
 
 public class PlatformSetupAlerts : IPlatformSetupAlerts
@@ -171,6 +174,19 @@ public class PlatformSetupAlerts : IPlatformSetupAlerts
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Could not raise the Simulated-AI ticket for tenant {TenantId}", tenantId);
+        }
+    }
+
+    public async Task<string> SendOwnerWhatsAppAsync(string tenantName, string title, string message, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await SendWhatsAppAsync(tenantName, title, message, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Could not send the owner WhatsApp notice \"{Title}\"", title);
+            return "whatsapp: failed";
         }
     }
 

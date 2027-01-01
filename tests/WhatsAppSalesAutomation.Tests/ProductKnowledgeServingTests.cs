@@ -557,6 +557,8 @@ public sealed class ProductKnowledgeServingTests : IDisposable
             Reports.Add((tenantId, area));
             return Task.CompletedTask;
         }
+
+        public Task<string> SendOwnerWhatsAppAsync(string tenantName, string title, string message, CancellationToken cancellationToken = default) => Task.FromResult("whatsapp: skipped");
     }
 
     private readonly RecordingAlerts _alerts = new();

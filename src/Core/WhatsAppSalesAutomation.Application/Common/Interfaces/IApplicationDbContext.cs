@@ -245,6 +245,7 @@ public interface IApplicationDbContext
     DbSet<PlatformNotification> PlatformNotifications { get; }
 
     DbSet<PlatformTicket> PlatformTickets { get; }
+    DbSet<ProviderAlert> ProviderAlerts { get; }
 
     DbSet<PlatformConversation> PlatformConversations { get; }
 

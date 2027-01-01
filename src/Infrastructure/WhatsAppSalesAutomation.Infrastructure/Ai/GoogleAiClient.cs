@@ -66,7 +66,7 @@ public class GoogleAiClient
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Google AI call failed ({Status}) for conversation {ConversationId}: {Body}", response.StatusCode, context.ConversationId, body);
-                return AiClientFailure.Result(modelUsed, stopwatch.Elapsed, context.ExistingSummary);
+                return AiClientFailure.Result(modelUsed, stopwatch.Elapsed, context.ExistingSummary, (int)response.StatusCode, body);
             }
 
             var parsed = JsonSerializer.Deserialize<GoogleGenerateContentResponse>(body, JsonOptions);
