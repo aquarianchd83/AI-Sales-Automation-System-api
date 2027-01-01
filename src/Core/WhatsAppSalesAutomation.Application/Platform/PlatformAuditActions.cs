@@ -35,6 +35,7 @@ public static class PlatformAuditActions
     public const string AiProviderModelCreated = "AiProviderModelCreated";
     public const string AiProviderModelUpdated = "AiProviderModelUpdated";
     public const string AiProviderModelDeleted = "AiProviderModelDeleted";
+    public const string AiProviderModelsRefreshed = "AiProviderModelsRefreshed";
     public const string TenantJobScheduleUpdated = "TenantJobScheduleUpdated";
     public const string TenantJobTriggered = "TenantJobTriggered";
     public const string TenantJobsReconciled = "TenantJobsReconciled";
