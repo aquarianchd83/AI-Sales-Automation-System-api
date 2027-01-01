@@ -175,7 +175,11 @@ public record AiReplyResult(
     /// <summary>What was agreed, in a sentence for the tenant: what, when, in which time zone, and what they want covered. English.</summary>
     string? NextStepSummary = null,
     /// <summary>The email address the customer gave for the booking's confirmation. Unchecked here: the validator decides if it is usable.</summary>
-    string? CustomerEmail = null);
+    string? CustomerEmail = null,
+    /// <summary>When <see cref="ProviderFailed"/>: the HTTP status the provider answered with, if it answered.</summary>
+    int? FailureStatus = null,
+    /// <summary>When <see cref="ProviderFailed"/>: the provider's own error text (scrubbed and short), used to tell a billing problem from any other failure.</summary>
+    string? FailureText = null);
 
 /// <summary>One qualification value the model claims the customer supplied. Claims, not facts - the
 /// validator checks the key is in this tenant's schema and the value fits the field's type before any

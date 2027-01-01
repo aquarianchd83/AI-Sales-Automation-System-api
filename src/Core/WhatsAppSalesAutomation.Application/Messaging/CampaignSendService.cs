@@ -52,6 +52,8 @@ public class CampaignSendService : ICampaignSendService
     private readonly ILogger<CampaignSendService> _logger;
     private readonly ISendIssueLog? _issues;
 
+    private readonly WhatsAppSalesAutomation.Application.Platform.IProviderAlertService? _providerAlerts;
+
     public CampaignSendService(
         IApplicationDbContext context,
         IWhatsAppService whatsApp,
@@ -64,8 +66,10 @@ public class CampaignSendService : ICampaignSendService
         ILogger<CampaignSendService> logger,
         IMediaStorageService? mediaStorage = null,
         ITemplateSendPolicy? templatePolicy = null,
-        ISendIssueLog? issues = null)
+        ISendIssueLog? issues = null,
+        WhatsAppSalesAutomation.Application.Platform.IProviderAlertService? providerAlerts = null)
     {
+        _providerAlerts = providerAlerts;
         _issues = issues;
         _templatePolicy = templatePolicy;
         _context = context;
@@ -812,6 +816,14 @@ public class CampaignSendService : ICampaignSendService
 
         message.Text = resolvedText;
         message.AttemptCount++;
+
+        if (_providerAlerts is not null)
+        {
+            if (!result.Success && WhatsAppSalesAutomation.Application.Platform.ProviderBillingErrors.IsMetaPaymentBlocked(result.ErrorMessage))
+                await _providerAlerts.ReportAsync(
+                    WhatsAppSalesAutomation.Application.Platform.ProviderNames.MetaWhatsApp,
+                    WhatsAppSalesAutomation.Application.Platform.ProviderAlertKinds.PaymentBlocked, message.TenantId, result.ErrorMessage, cancellationToken);
+        }
 
         if (result.Success)
         {

@@ -52,6 +52,8 @@ public class ConversationOrchestrator : IConversationOrchestrator
     private readonly WhatsAppSalesAutomation.Application.ProductKnowledge.IProductKnowledgeServing? _productKnowledge;
     private readonly IBookingRecorder? _bookings;
 
+    private readonly WhatsAppSalesAutomation.Application.Platform.IProviderAlertService? _providerAlerts;
+
     public ConversationOrchestrator(
         IApplicationDbContext context,
         IDateTimeProvider dateTime,
@@ -71,8 +73,10 @@ public class ConversationOrchestrator : IConversationOrchestrator
         ILeadFollowUpService followUps,
         ILogger<ConversationOrchestrator> logger,
         WhatsAppSalesAutomation.Application.ProductKnowledge.IProductKnowledgeServing? productKnowledge = null,
-        IBookingRecorder? bookings = null)
+        IBookingRecorder? bookings = null,
+        WhatsAppSalesAutomation.Application.Platform.IProviderAlertService? providerAlerts = null)
     {
+        _providerAlerts = providerAlerts;
         _bookings = bookings;
         _productKnowledge = productKnowledge;
         _aiUsage = aiUsage;
@@ -235,9 +239,21 @@ public class ConversationOrchestrator : IConversationOrchestrator
         // the tenant's: the credit is released. If the provider answered, the work is done and the credit stays spent
         // even if something later in this method fails - the provider has already billed the platform for it.
         if (result.ProviderFailed)
+        {
             await _aiUsage.FailAsync(transactionId, "The AI provider did not return a usable answer.", ProviderOf(result.ModelUsed), ModelOf(result.ModelUsed), cancellationToken);
+
+            // "No credit left" is the platform's to fix and nobody else would notice it: tell the platform admin (once), not just the log.
+            if (_providerAlerts is not null && WhatsAppSalesAutomation.Application.Platform.ProviderBillingErrors.IsAiOutOfFunds(result.FailureStatus, result.FailureText))
+                await _providerAlerts.ReportAsync(
+                    WhatsAppSalesAutomation.Application.Platform.ProviderNames.ForAi(ProviderOf(result.ModelUsed)),
+                    WhatsAppSalesAutomation.Application.Platform.ProviderAlertKinds.OutOfFunds, null, result.FailureText, cancellationToken);
+        }
         else
+        {
             await _aiUsage.CompleteAsync(transactionId, ProviderOf(result.ModelUsed), ModelOf(result.ModelUsed), result.PromptTokens, result.CompletionTokens, cancellationToken);
+            if (_providerAlerts is not null)
+                await _providerAlerts.ResolveIfOpenAsync(WhatsAppSalesAutomation.Application.Platform.ProviderNames.ForAi(ProviderOf(result.ModelUsed)), null, cancellationToken);
+        }
 
         if (validated.HasFailures)
         {

@@ -27,11 +27,14 @@ public sealed class AiTaskRunner : IAiTaskRunner
     private readonly ILogger<AiTaskRunner> _logger;
     private readonly ISimulatorDataProvider? _simulatorData;
     private readonly ICreditRouter? _credits;
+    private readonly IProviderAlertService? _providerAlerts;
 
     public AiTaskRunner(
         IAiFeatureRouting routing, IPlatformAiConfigProvider credentials, IAiCompletionClient client, IAiExecutionLog log,
-        IAiTaskPolicyProvider policy, ILogger<AiTaskRunner> logger, ICreditRouter? credits = null, ISimulatorDataProvider? simulatorData = null)
+        IAiTaskPolicyProvider policy, ILogger<AiTaskRunner> logger, ICreditRouter? credits = null, ISimulatorDataProvider? simulatorData = null,
+        IProviderAlertService? providerAlerts = null)
     {
+        _providerAlerts = providerAlerts;
         _simulatorData = simulatorData;
         _credits = credits;
         _routing = routing;
@@ -170,6 +173,8 @@ public sealed class AiTaskRunner : IAiTaskRunner
                 await WriteAsync(request, correlation, route.Provider, provider, call.Model, AiExecutionMode.Live, ok, attemptNumber, failedProvider, call.DurationMs,
                     call.InputTokens, call.OutputTokens, cost, code, message, ct);
 
+                await TrackProviderFundsAsync(provider, ok, call.HttpStatus, message, ct);
+
                 if (ok)
                 {
                     await ChargeCreditsAsync(request, correlation, ct);
@@ -196,6 +201,18 @@ public sealed class AiTaskRunner : IAiTaskRunner
         return new AiTaskResult(
             false, null, AiExecutionMode.Live, attempts.LastOrDefault()?.Provider ?? route.Provider, null, attempts.Count > 1, lastCode ?? AiErrorCodes.NoProvider,
             lastMessage ?? "No AI provider could run this task.", correlation, attempts, null, null, null);
+    }
+
+    /// <summary>A refusal that means "no credit left" raises the provider-funds alert for the platform admin; a call that worked closes it again.</summary>
+    private async Task TrackProviderFundsAsync(string provider, bool ok, int? httpStatus, string? message, CancellationToken ct)
+    {
+        if (_providerAlerts is null)
+            return;
+
+        if (ok)
+            await _providerAlerts.ResolveIfOpenAsync(ProviderNames.ForAi(provider), null, ct);
+        else if (ProviderBillingErrors.IsAiOutOfFunds(httpStatus, message))
+            await _providerAlerts.ReportAsync(ProviderNames.ForAi(provider), ProviderAlertKinds.OutOfFunds, null, message, ct);
     }
 
     /// <summary>A live call that worked is charged to the scenario's payer, once per task run (a retry or fallback that failed first is not

@@ -73,6 +73,7 @@ public class LeadDiscoveryRunService : ILeadDiscoveryRunService
     private readonly ILeadDiscoveryLockStore _lockStore;
     private readonly IApplicationInstance _instance;
     private readonly IPhoneVerificationProvider _verification;
+    private readonly WhatsAppSalesAutomation.Application.Platform.IProviderAlertService? _providerAlerts;
     private readonly IConsentInvitationService _consent;
     private readonly IConsentPageGate? _consentPageGate;
     private readonly ILogger<LeadDiscoveryRunService> _logger;
@@ -95,8 +96,10 @@ public class LeadDiscoveryRunService : ILeadDiscoveryRunService
         IOptionsSnapshot<LeadDiscoveryPricingOptions> pricing,
         IPhoneVerificationProvider verification,
         IConsentInvitationService consent,
-        IConsentPageGate? consentPageGate = null)
+        IConsentPageGate? consentPageGate = null,
+        WhatsAppSalesAutomation.Application.Platform.IProviderAlertService? providerAlerts = null)
     {
+        _providerAlerts = providerAlerts;
         _verification = verification;
         _consent = consent;
         _consentPageGate = consentPageGate;
@@ -446,6 +449,7 @@ public class LeadDiscoveryRunService : ILeadDiscoveryRunService
         {
             _logger.LogError(ex, "Lead discovery execution {ExecutionId} failed at {Step}", execution.Id, run.Step);
             run.Fatal = true;
+            await ReportProviderFundsAsync(ex);
             RestoreTracking(execution);
             SetError(execution, run.Step, ex.Message, ex.ToString());
         }
@@ -456,6 +460,20 @@ public class LeadDiscoveryRunService : ILeadDiscoveryRunService
 
         await FinalizeAsync(run, CancellationToken.None);
         return execution.Summary ?? string.Empty;
+    }
+
+    /// <summary>An AI provider that refuses because its account has no credit is the platform's to fix: the platform admin is told (once), not only this tenant's run.</summary>
+    private async Task ReportProviderFundsAsync(Exception ex)
+    {
+        if (_providerAlerts is null)
+            return;
+
+        var status = (ex as HttpRequestException)?.StatusCode is { } code ? (int)code : WhatsAppSalesAutomation.Application.Platform.ProviderBillingErrors.StatusFromText(ex.Message);
+        if (!WhatsAppSalesAutomation.Application.Platform.ProviderBillingErrors.IsAiOutOfFunds(status, ex.Message))
+            return;
+
+        var provider = WhatsAppSalesAutomation.Application.Platform.ProviderBillingErrors.AiProviderFromText(ex.Message) ?? "AI provider";
+        await _providerAlerts.ReportAsync(provider, WhatsAppSalesAutomation.Application.Platform.ProviderAlertKinds.OutOfFunds, null, ex.Message, CancellationToken.None);
     }
 
     private LeadDiscoveryLeaseSettings LeaseSettings() => new(
