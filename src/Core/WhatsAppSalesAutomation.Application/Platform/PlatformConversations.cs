@@ -31,11 +31,11 @@ public record PlatformConversationDto(
 
 public record PlatformConversationMessageDto(
     Guid Id,
-    MessageDirection Direction,
+    string Direction,
     string? Body,
     string MessageType,
     string? TemplateName,
-    MessageStatus Status,
+    string Status,
     string? ErrorMessage,
     string? SentByEmail,
     DateTime SentAtUtc);
@@ -518,7 +518,9 @@ public class PlatformConversationService : IPlatformConversationService
             }
 
             var at = inbound.Timestamp == default ? _dateTime.UtcNow : DateTime.SpecifyKind(inbound.Timestamp, DateTimeKind.Utc);
-            var body = string.IsNullOrWhiteSpace(inbound.TextBody) ? $"[{inbound.MessageType}]" : inbound.TextBody;
+            var body = !string.IsNullOrWhiteSpace(inbound.TextBody) ? inbound.TextBody
+                : !string.IsNullOrWhiteSpace(inbound.ReactionEmoji) ? $"Reacted {inbound.ReactionEmoji} to a message"
+                : $"[{inbound.MessageType}]";
 
             _context.PlatformConversationMessages.Add(new PlatformConversationMessage
             {
@@ -640,7 +642,7 @@ public class PlatformConversationService : IPlatformConversationService
     }
 
     private static PlatformConversationMessageDto ToDto(PlatformConversationMessage m) =>
-        new(m.Id, m.Direction, m.Body, m.MessageType, m.TemplateName, m.Status, m.ErrorMessage, m.SentByEmail, m.SentAtUtc);
+        new(m.Id, m.Direction.ToString(), m.Body, m.MessageType, m.TemplateName, m.Status.ToString(), m.ErrorMessage, m.SentByEmail, m.SentAtUtc);
 
     private async Task<IReadOnlyDictionary<Guid, string>> TenantNamesAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken)
     {
