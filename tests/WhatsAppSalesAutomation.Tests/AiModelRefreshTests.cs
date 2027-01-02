@@ -59,34 +59,58 @@ public sealed class AiModelRefreshTests : IDisposable
     }
 
     [Fact]
-    public async Task Keeps_a_retired_model_that_is_still_chosen_and_says_where()
+    public async Task Moves_a_task_setting_off_a_retired_model_to_the_nearest_one_and_removes_it()
     {
         Add("Google", "gemini-2.5-flash");
+        Add("Google", "gemini-2.5-pro");
         Add("Google", "gemini-2.0-flash");
         _store.Rows["AiProviders:TaskModels:CustomerReplies:Google"] = "gemini-2.0-flash";
-        _lister.Listed["Google"] = new[] { "gemini-2.5-flash" };
+        _lister.Listed["Google"] = new[] { "gemini-2.5-flash", "gemini-2.5-pro" };
 
         var result = await Service().RefreshAsync(Guid.NewGuid(), "a@b.c", automatic: false);
 
-        Assert.Empty(result.Removed);
-        var kept = Assert.Single(result.Kept);
-        Assert.Equal("gemini-2.0-flash", kept.ModelId);
-        Assert.Contains(kept.UsedIn, p => p.StartsWith("Model by task"));
+        Assert.Equal(new[] { "gemini-2.0-flash" }, result.Removed.Select(r => r.ModelId));
+        Assert.Empty(result.Kept);
+        var replaced = Assert.Single(result.Replaced);
+        Assert.Equal("gemini-2.5-flash", replaced.ReplacedWithModelId);
+        Assert.Contains(replaced.UsedIn, p => p.StartsWith("Model by task"));
+        Assert.Equal("gemini-2.5-flash", _store.Rows["AiProviders:TaskModels:CustomerReplies:Google"]);
         Assert.Equal(2, _db.AiProviderModels.Count());
     }
 
     [Fact]
-    public async Task Keeps_a_retired_model_chosen_as_the_provider_chat_model()
+    public async Task Keeps_a_retired_model_that_is_still_chosen_when_nothing_can_replace_it()
     {
-        Add("OpenAI", "gpt-5-nano");
-        Add("OpenAI", "gpt-4o");
-        _store.Rows["AiProviders:OpenAI:ChatModel"] = "gpt-4o";
-        _lister.Listed["OpenAI"] = new[] { "gpt-5-nano" };
+        Add("Google", "gemini-2.0-flash");
+        Add("Google", "gemini-2.5-pro");
+        Add("Google", "gemini-1.5-pro");
+        Add("Google", "text-embedding-004", AiModelType.Embedding);
+        _store.Rows["AiProviders:Google:EmbeddingModel"] = "text-embedding-004";
+        _lister.Listed["Google"] = new[] { "gemini-2.0-flash", "gemini-2.5-pro", "gemini-1.5-pro" };
 
         var result = await Service().RefreshAsync(Guid.NewGuid(), "a@b.c", automatic: false);
 
-        Assert.Single(result.Kept);
         Assert.Empty(result.Removed);
+        Assert.Equal("text-embedding-004", Assert.Single(result.Kept).ModelId);
+        Assert.Empty(result.Replaced);
+        Assert.Equal(4, _db.AiProviderModels.Count());
+    }
+
+    [Fact]
+    public async Task Moves_the_provider_chat_model_setting_to_a_model_of_the_same_tier()
+    {
+        Add("OpenAI", "gpt-5.4-nano");
+        Add("OpenAI", "gpt-5.4-mini");
+        Add("OpenAI", "gpt-5.4");
+        Add("OpenAI", "gpt-5-mini");
+        _store.Rows["AiProviders:OpenAI:ChatModel"] = "gpt-5-mini";
+        _lister.Listed["OpenAI"] = new[] { "gpt-5.4-nano", "gpt-5.4-mini", "gpt-5.4" };
+
+        var result = await Service().RefreshAsync(Guid.NewGuid(), "a@b.c", automatic: false);
+
+        Assert.Equal("gpt-5.4-mini", Assert.Single(result.Replaced).ReplacedWithModelId);
+        Assert.Equal("gpt-5.4-mini", _store.Rows["AiProviders:OpenAI:ChatModel"]);
+        Assert.Empty(result.Kept);
     }
 
     [Fact]
