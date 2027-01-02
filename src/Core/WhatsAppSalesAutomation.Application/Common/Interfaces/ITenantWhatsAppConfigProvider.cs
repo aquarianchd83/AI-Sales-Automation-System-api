@@ -135,7 +135,7 @@ public interface ITenantWhatsAppConnectionVerifier
     Task<TenantWhatsAppConfigDto> VerifyAsync(Guid tenantId, CancellationToken cancellationToken = default);
 
     /// <summary>Asks Meta whether the tenant's WhatsApp Business Account has a payment method attached (its primary funding source).
-    /// Never throws for a Meta-side problem and never claims a payment method is missing: when Meta does not say, the answer is
+    /// Never throws for a Meta-side problem and never claims a payment method is missing: when Meta does not say (it never exposes the balance, and hides funding owned by another business), the answer is
     /// <see cref="WhatsAppPaymentStatuses.NotConfirmed"/>. Changes nothing.</summary>
     Task<WhatsAppPaymentStatusDto> CheckPaymentMethodAsync(Guid tenantId, CancellationToken cancellationToken = default);
 }
@@ -156,6 +156,11 @@ public static class WhatsAppPaymentHelp
 {
     public const string NextStep =
         "Open WhatsApp Manager at Meta, go to Payment settings, add a payment method (card or other) to this WhatsApp Business Account, then try again.";
+
+    /// <summary>Shown when Meta does not tell us about billing (for example the account is paid for by another business). Not an error.</summary>
+    public const string CannotVerify =
+        "Meta does not show us the funds or payment method of this WhatsApp Business Account, so we cannot say if it is set up. This is not an error. " +
+        "Please make sure funds or a payment method exist in WhatsApp Manager (Payment settings). If Meta ever refuses a message for payment, we will tell you here right away.";
 
     public const string Blocked = "Meta will not send messages until a payment method is added to your WhatsApp Business Account. " + NextStep;
 
