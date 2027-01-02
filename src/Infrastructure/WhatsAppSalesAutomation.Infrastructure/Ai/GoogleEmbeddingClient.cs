@@ -26,7 +26,12 @@ public class GoogleEmbeddingClient
 
     public async Task<float[]> GetEmbeddingAsync(AiCredentials credentials, string text, CancellationToken cancellationToken)
     {
-        var payload = new { content = new { parts = new[] { new { text } } } };
+        // gemini-embedding-* answers with 3072 numbers unless told otherwise; the knowledge-base store holds at most 1536, and 768 is what the older
+        // text-embedding-004 produced, so ask for 768. Other models (and older ids) are sent exactly as before.
+        var model = credentials.GoogleEmbeddingModel ?? string.Empty;
+        object payload = model.StartsWith("gemini-embedding", StringComparison.OrdinalIgnoreCase)
+            ? new { content = new { parts = new[] { new { text } } }, outputDimensionality = 768 }
+            : new { content = new { parts = new[] { new { text } } } };
 
         try
         {

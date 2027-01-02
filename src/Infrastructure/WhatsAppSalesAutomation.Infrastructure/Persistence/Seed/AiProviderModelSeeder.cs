@@ -54,8 +54,8 @@ public static class AiProviderModelSeeder
             "Use as the general-purpose Gemini model: customer chat, lead discovery with Google Search grounding, summarising long documents and drafting content. Fast and inexpensive, with a very large context window."),
         new("Google", "Gemini 2.5 Pro", "gemini-2.5-pro", AiModelType.Chat, AiModelCostTier.Average, 1_048_576, 65_536, 1.25m, 10m, false,
             "Use for harder reasoning and very long inputs: deep multi-step research, analysing large product catalogues or documents, and careful long-form writing. Switch to it only where Flash falls short."),
-        new("Google", "Text Embedding 004", "text-embedding-004", AiModelType.Embedding, AiModelCostTier.Cheap, 2_048, null, null, null, true,
-            "Use to embed knowledge-base text and questions for semantic search when Gemini is the embedding provider. Priced at or near zero, so use it for every chunk."),
+        new("Google", "Gemini Embedding 001", "gemini-embedding-001", AiModelType.Embedding, AiModelCostTier.Cheap, 2_048, null, 0.15m, null, true,
+            "Use to embed knowledge-base text and questions for semantic search when Gemini is the embedding provider. It replaces Text Embedding 004, which Google has switched off. Vectors are kept at 768 numbers so they fit the knowledge-base store."),
         new("Google", "Veo 3.1 Fast", "veo-3.1-fast-generate-preview", AiModelType.Video, AiModelCostTier.Expensive, null, null, null, null, true,
             "Use to generate the video clip for a scene in the Content Studio story studio. Billed per second of video, which makes it the costliest thing the studio does, so render only scenes the user has approved."),
     };

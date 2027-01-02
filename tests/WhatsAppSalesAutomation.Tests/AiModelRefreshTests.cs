@@ -91,7 +91,11 @@ public sealed class AiModelRefreshTests : IDisposable
         var result = await Service().RefreshAsync(Guid.NewGuid(), "a@b.c", automatic: false);
 
         Assert.Empty(result.Removed);
-        Assert.Equal("text-embedding-004", Assert.Single(result.Kept).ModelId);
+        var kept = Assert.Single(result.Kept);
+        Assert.Equal("text-embedding-004", kept.ModelId);
+        Assert.True(kept.IsEmbedding);
+        Assert.Contains(kept.Links!, l => l.Route == "/platform/knowledge" && l.Label.Contains("Embedding settings"));
+        Assert.Contains(kept.Links!, l => l.Route == "/settings/ai-providers");
         Assert.Empty(result.Replaced);
         Assert.Equal(4, _db.AiProviderModels.Count());
     }

@@ -103,7 +103,7 @@ public class GoogleAiSettings
 
     public string ChatModel { get; set; } = "gemini-flash-lite-latest";
 
-    public string EmbeddingModel { get; set; } = "text-embedding-004";
+    public string EmbeddingModel { get; set; } = "gemini-embedding-001";
 
     /// <summary>See AnthropicSettings.BaseUrl's doc comment.</summary>
     public string BaseUrl { get; set; } = "https://generativelanguage.googleapis.com/v1beta/";
