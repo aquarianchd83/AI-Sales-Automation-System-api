@@ -14,7 +14,10 @@ namespace WhatsAppSalesAutomation.Application.Platform;
 public record AiModelRefreshRemovedDto(string Provider, string DisplayName, string ModelId);
 
 /// <summary>A model the provider no longer offers that was still chosen somewhere and could not be replaced (no other active model of the same provider and kind), so the refresh kept it. <paramref name="UsedIn"/> says where, in plain words.</summary>
-public record AiModelRefreshKeptDto(string Provider, string DisplayName, string ModelId, IReadOnlyList<string> UsedIn);
+public record AiModelRefreshKeptDto(string Provider, string DisplayName, string ModelId, IReadOnlyList<string> UsedIn, IReadOnlyList<AiModelUseLinkDto>? Links = null, bool IsEmbedding = false);
+
+/// <summary>One screen where a model is chosen: <paramref name="Label"/> is the path in plain words (e.g. "Knowledge Base > Embedding settings > Google embedding model"), <paramref name="Route"/> the app route that opens it.</summary>
+public record AiModelUseLinkDto(string Label, string Route);
 
 /// <summary>A retired model that was still chosen somewhere: it was removed and the places that used it now use <paramref name="ReplacedWithModelId"/>. <paramref name="UsedIn"/> says where, in plain words.</summary>
 public record AiModelRefreshReplacedDto(string Provider, string DisplayName, string ModelId, string ReplacedWithModelId, IReadOnlyList<string> UsedIn);
@@ -156,7 +159,8 @@ public class AiModelRefreshService : IAiModelRefreshService
                     var replacement = PickReplacement(model, judged.Where(m => !goneIds.Contains(m.Id) && m.IsActive && IsOffered(listed.ModelIds, m.ModelId)));
                     if (replacement is null)
                     {
-                        kept.Add(new AiModelRefreshKeptDto(model.Provider, model.DisplayName, model.ModelId, uses.Select(u => u.Place).Distinct().ToList()));
+                        kept.Add(new AiModelRefreshKeptDto(model.Provider, model.DisplayName, model.ModelId, uses.Select(u => u.Place).Distinct().ToList(),
+                            uses.SelectMany(u => u.Links).DistinctBy(l => l.Route + l.Label).ToList(), model.ModelType == AiModelType.Embedding));
                         continue;
                     }
 
@@ -233,7 +237,7 @@ public class AiModelRefreshService : IAiModelRefreshService
     private static IEnumerable<string> ParseRemoved(IReadOnlyDictionary<string, string?> stored) =>
         stored.TryGetValue(RemovedKey, out var raw) ? ParseRemoved(raw) : Array.Empty<string>();
 
-    private record ModelUse(string Key, string Place);
+    private record ModelUse(string Key, string Place, IReadOnlyList<AiModelUseLinkDto> Links);
 
     private static readonly string[] Tiers = { "nano", "mini", "flash-lite", "flash", "lite", "haiku", "sonnet", "opus", "pro" };
 
@@ -259,6 +263,22 @@ public class AiModelRefreshService : IAiModelRefreshService
         return n;
     }
 
+    /// <summary>The screens where this setting can be changed, in plain words. The embedding model is also on the Knowledge Base page (Embedding settings).</summary>
+    private static IReadOnlyList<AiModelUseLinkDto> LinksFor(string provider, string settingKey, string place)
+    {
+        var links = new List<AiModelUseLinkDto>();
+        if (settingKey.EndsWith(":EmbeddingModel", StringComparison.Ordinal))
+            links.Add(new AiModelUseLinkDto($"Knowledge Base > Embedding settings > \"{provider} embedding model\"", "/platform/knowledge"));
+        if (settingKey.StartsWith("AiProviders:", StringComparison.Ordinal))
+        {
+            var label = settingKey.StartsWith("AiProviders:TaskModels:", StringComparison.Ordinal)
+                ? $"Configuration > AI Providers > Model by task ({place.Replace("Model by task (", string.Empty).TrimEnd(')')})"
+                : $"Configuration > AI Providers > \"{provider} {(settingKey.EndsWith(":EmbeddingModel", StringComparison.Ordinal) ? "Embedding Model" : "Chat Model")}\"";
+            links.Add(new AiModelUseLinkDto(label, "/settings/ai-providers"));
+        }
+        return links;
+    }
+
     /// <summary>Every (provider, model) that a setting points at right now, with the setting key and a plain-words place for each: the settings that name a catalogue model, and Model by task.</summary>
     private static Dictionary<(string Provider, string Model), List<ModelUse>> FindModelsInUse(IReadOnlyDictionary<string, string?> stored)
     {
@@ -272,7 +292,7 @@ public class AiModelRefreshService : IAiModelRefreshService
             if (!result.TryGetValue(key, out var places))
                 result[key] = places = new List<ModelUse>();
             if (!places.Any(p => p.Key == settingKey))
-                places.Add(new ModelUse(settingKey, place));
+                places.Add(new ModelUse(settingKey, place, LinksFor(provider, settingKey, place)));
         }
 
         string Value(AppSettingDefinition d) => stored.TryGetValue(d.Key, out var v) && !string.IsNullOrWhiteSpace(v) ? v! : d.DefaultValue ?? string.Empty;
