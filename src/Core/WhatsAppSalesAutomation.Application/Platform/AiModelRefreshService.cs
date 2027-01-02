@@ -13,8 +13,11 @@ namespace WhatsAppSalesAutomation.Application.Platform;
 /// <summary>A model the provider no longer offers, which the refresh removed from the list.</summary>
 public record AiModelRefreshRemovedDto(string Provider, string DisplayName, string ModelId);
 
-/// <summary>A model the provider no longer offers but which is still chosen somewhere, so the refresh kept it. <paramref name="UsedIn"/> says where, in plain words.</summary>
+/// <summary>A model the provider no longer offers that was still chosen somewhere and could not be replaced (no other active model of the same provider and kind), so the refresh kept it. <paramref name="UsedIn"/> says where, in plain words.</summary>
 public record AiModelRefreshKeptDto(string Provider, string DisplayName, string ModelId, IReadOnlyList<string> UsedIn);
+
+/// <summary>A retired model that was still chosen somewhere: it was removed and the places that used it now use <paramref name="ReplacedWithModelId"/>. <paramref name="UsedIn"/> says where, in plain words.</summary>
+public record AiModelRefreshReplacedDto(string Provider, string DisplayName, string ModelId, string ReplacedWithModelId, IReadOnlyList<string> UsedIn);
 
 /// <summary>Whether a provider could be asked. When <paramref name="Checked"/> is false its models were left exactly as they were, and <paramref name="Message"/> says why.</summary>
 public record AiModelRefreshProviderDto(string Provider, bool Checked, string Message);
@@ -23,7 +26,8 @@ public record AiModelRefreshResultDto(
     DateTime RanAtUtc,
     IReadOnlyList<AiModelRefreshRemovedDto> Removed,
     IReadOnlyList<AiModelRefreshKeptDto> Kept,
-    IReadOnlyList<AiModelRefreshProviderDto> Providers);
+    IReadOnlyList<AiModelRefreshProviderDto> Providers,
+    IReadOnlyList<AiModelRefreshReplacedDto> Replaced);
 
 /// <param name="LastSource">"Manual" or "Automatic"; null before the first refresh.</param>
 public record AiModelRefreshStatusDto(bool AutoEnabled, int EveryDays, DateTime? LastRefreshedAtUtc, string? LastSource);
@@ -37,7 +41,7 @@ public interface IAiModelRefreshService
 
     Task<AiModelRefreshStatusDto> UpdateAutoRefreshAsync(UpdateAiModelRefreshRequest request, Guid actorUserId, string actorEmail, CancellationToken cancellationToken = default);
 
-    /// <summary>Asks each provider in the list which models it still offers and removes the ones it no longer does - except a model that is still chosen somewhere.</summary>
+    /// <summary>Asks each provider in the list which models it still offers and removes the ones it no longer does. A model that is still chosen somewhere is replaced there by the nearest active model of the same provider and kind.</summary>
     Task<AiModelRefreshResultDto> RefreshAsync(Guid actorUserId, string actorEmail, bool automatic, CancellationToken cancellationToken = default);
 
     /// <summary>What the daily job calls: does nothing while automatic refresh is off or fewer than the chosen days have passed since the last refresh.</summary>
@@ -47,7 +51,7 @@ public interface IAiModelRefreshService
 /// <summary>
 /// "Deprecated" means the provider's own live model list no longer contains the model. Only Chat and Embedding models are judged (image, voice and
 /// video models are not reliably listed), only for a provider whose key works (a provider that cannot be asked is never touched), and a model that
-/// is still selected in a setting or under Model by task is kept and reported instead of removed, so nothing that is running breaks.
+/// is still selected in a setting or under Model by task is removed too, and the setting is moved to the nearest active model of the same provider and kind (same tier such as mini/nano/flash first, then the newest). Only when there is no such model is it kept and reported.
 /// </summary>
 public class AiModelRefreshService : IAiModelRefreshService
 {
@@ -117,6 +121,8 @@ public class AiModelRefreshService : IAiModelRefreshService
 
         var removed = new List<AiModelRefreshRemovedDto>();
         var kept = new List<AiModelRefreshKeptDto>();
+        var replaced = new List<AiModelRefreshReplacedDto>();
+        var settingChanges = new Dictionary<string, string?>();
         var providers = new List<AiModelRefreshProviderDto>();
         var toRemove = new List<AiProviderModel>();
 
@@ -143,16 +149,24 @@ public class AiModelRefreshService : IAiModelRefreshService
 
             foreach (var model in gone)
             {
-                var usedIn = inUse.TryGetValue((provider.ToLowerInvariant(), model.ModelId.ToLowerInvariant()), out var places) ? places : null;
-                if (usedIn is { Count: > 0 })
+                var uses = inUse.TryGetValue((provider.ToLowerInvariant(), model.ModelId.ToLowerInvariant()), out var found) ? found : null;
+                if (uses is { Count: > 0 })
                 {
-                    kept.Add(new AiModelRefreshKeptDto(model.Provider, model.DisplayName, model.ModelId, usedIn));
+                    var goneIds = gone.Select(g => g.Id).ToHashSet();
+                    var replacement = PickReplacement(model, judged.Where(m => !goneIds.Contains(m.Id) && m.IsActive && IsOffered(listed.ModelIds, m.ModelId)));
+                    if (replacement is null)
+                    {
+                        kept.Add(new AiModelRefreshKeptDto(model.Provider, model.DisplayName, model.ModelId, uses.Select(u => u.Place).Distinct().ToList()));
+                        continue;
+                    }
+
+                    foreach (var use in uses)
+                        settingChanges[use.Key] = replacement.ModelId;
+                    replaced.Add(new AiModelRefreshReplacedDto(model.Provider, model.DisplayName, model.ModelId, replacement.ModelId, uses.Select(u => u.Place).Distinct().ToList()));
                 }
-                else
-                {
-                    toRemove.Add(model);
-                    removed.Add(new AiModelRefreshRemovedDto(model.Provider, model.DisplayName, model.ModelId));
-                }
+
+                toRemove.Add(model);
+                removed.Add(new AiModelRefreshRemovedDto(model.Provider, model.DisplayName, model.ModelId));
             }
 
             providers.Add(new AiModelRefreshProviderDto(provider, true, $"{provider} lists {listed.ModelIds.Count} models."));
@@ -165,7 +179,7 @@ public class AiModelRefreshService : IAiModelRefreshService
         }
 
         var now = _clock.UtcNow;
-        var values = new Dictionary<string, string?>
+        var values = new Dictionary<string, string?>(settingChanges)
         {
             [LastRunKey] = now.ToString("o", CultureInfo.InvariantCulture),
             [LastSourceKey] = automatic ? "Automatic" : "Manual",
@@ -183,10 +197,12 @@ public class AiModelRefreshService : IAiModelRefreshService
             ? $"{(automatic ? "Automatic" : "Manual")} refresh: nothing removed"
             : $"{(automatic ? "Automatic" : "Manual")} refresh removed: {string.Join(", ", removed.Select(r => $"{r.Provider}/{r.ModelId}"))}";
         if (kept.Count > 0)
-            details += $"; kept (in use): {string.Join(", ", kept.Select(k => $"{k.Provider}/{k.ModelId}"))}";
+            details += $"; kept (in use, no replacement): {string.Join(", ", kept.Select(k => $"{k.Provider}/{k.ModelId}"))}";
+        if (replaced.Count > 0)
+            details += $"; moved to a newer model: {string.Join(", ", replaced.Select(r => $"{r.Provider}/{r.ModelId} -> {r.ReplacedWithModelId}"))}";
         await _audit.LogAsync(actorUserId, actorEmail, PlatformAuditActions.AiProviderModelsRefreshed, details: details, cancellationToken: cancellationToken);
 
-        return new AiModelRefreshResultDto(now, removed, kept, providers);
+        return new AiModelRefreshResultDto(now, removed, kept, providers, replaced);
     }
 
     private static AiModelRefreshStatusDto ToStatus(IReadOnlyDictionary<string, string?> stored)
@@ -217,20 +233,46 @@ public class AiModelRefreshService : IAiModelRefreshService
     private static IEnumerable<string> ParseRemoved(IReadOnlyDictionary<string, string?> stored) =>
         stored.TryGetValue(RemovedKey, out var raw) ? ParseRemoved(raw) : Array.Empty<string>();
 
-    /// <summary>Every (provider, model) that a setting points at right now, with a plain-words place for each: the settings that name a catalogue model, and Model by task.</summary>
-    private static Dictionary<(string Provider, string Model), List<string>> FindModelsInUse(IReadOnlyDictionary<string, string?> stored)
-    {
-        var result = new Dictionary<(string, string), List<string>>();
+    private record ModelUse(string Key, string Place);
 
-        void Add(string provider, string? model, string place)
+    private static readonly string[] Tiers = { "nano", "mini", "flash-lite", "flash", "lite", "haiku", "sonnet", "opus", "pro" };
+
+    private static string? TierOf(string modelId) => Tiers.FirstOrDefault(t => ("-" + modelId.Replace('.', '-').Replace('_', '-') + "-").Contains("-" + t + "-", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The nearest of the remaining models: the same tier (mini, nano, flash...) first, then the longest shared start of the id, then the newest id.</summary>
+    private static AiProviderModel? PickReplacement(AiProviderModel old, IEnumerable<AiProviderModel> candidates)
+    {
+        var tier = TierOf(old.ModelId);
+        return candidates
+            .Where(c => c.ModelType == old.ModelType)
+            .OrderByDescending(c => tier is not null && string.Equals(TierOf(c.ModelId), tier, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(c => SharedPrefix(old.ModelId, c.ModelId))
+            .ThenByDescending(c => c.ModelId, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+    }
+
+    private static int SharedPrefix(string a, string b)
+    {
+        var n = 0;
+        while (n < a.Length && n < b.Length && char.ToLowerInvariant(a[n]) == char.ToLowerInvariant(b[n]))
+            n++;
+        return n;
+    }
+
+    /// <summary>Every (provider, model) that a setting points at right now, with the setting key and a plain-words place for each: the settings that name a catalogue model, and Model by task.</summary>
+    private static Dictionary<(string Provider, string Model), List<ModelUse>> FindModelsInUse(IReadOnlyDictionary<string, string?> stored)
+    {
+        var result = new Dictionary<(string, string), List<ModelUse>>();
+
+        void Add(string provider, string? model, string place, string settingKey)
         {
             if (string.IsNullOrWhiteSpace(model))
                 return;
             var key = (provider.ToLowerInvariant(), model.Trim().ToLowerInvariant());
             if (!result.TryGetValue(key, out var places))
-                result[key] = places = new List<string>();
-            if (!places.Contains(place))
-                places.Add(place);
+                result[key] = places = new List<ModelUse>();
+            if (!places.Any(p => p.Key == settingKey))
+                places.Add(new ModelUse(settingKey, place));
         }
 
         string Value(AppSettingDefinition d) => stored.TryGetValue(d.Key, out var v) && !string.IsNullOrWhiteSpace(v) ? v! : d.DefaultValue ?? string.Empty;
@@ -238,7 +280,7 @@ public class AiModelRefreshService : IAiModelRefreshService
         foreach (var d in AppSettingCatalog.All)
         {
             if (d.ModelFrom is { } source)
-                Add(source.Provider, Value(d), d.Category == "AiProviders" ? "the AI Providers settings" : $"the {d.Category} settings");
+                Add(source.Provider, Value(d), d.Category == "AiProviders" ? "the AI Providers settings" : $"the {d.Category} settings", d.Key);
         }
 
         foreach (var group in AiModelGroups.All)
@@ -248,7 +290,7 @@ public class AiModelRefreshService : IAiModelRefreshService
                 var key = AiModelGroups.SettingKey(group.Key, provider);
                 var definition = AppSettingCatalog.All.FirstOrDefault(d => d.Key == key);
                 var value = stored.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : definition?.DefaultValue;
-                Add(provider, value, $"Model by task ({group.Title})");
+                Add(provider, value, $"Model by task ({group.Title})", key);
             }
         }
 
