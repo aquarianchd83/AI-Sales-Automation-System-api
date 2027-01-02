@@ -100,7 +100,7 @@ public class TenantWhatsAppConnectionVerifier : ITenantWhatsAppConnectionVerifie
     public async Task<WhatsAppPaymentStatusDto> CheckPaymentMethodAsync(Guid tenantId, CancellationToken cancellationToken = default)
     {
         var notConfirmed = new WhatsAppPaymentStatusDto(WhatsAppPaymentStatuses.NotConfirmed,
-            "We could not confirm a payment method on your WhatsApp Business Account. Meta will not send messages without one. " + WhatsAppPaymentHelp.NextStep);
+            WhatsAppPaymentHelp.CannotVerify);
 
         var row = await _context.TenantWhatsAppConfigs.IgnoreQueryFilters()
             .FirstOrDefaultAsync(c => c.TenantId == tenantId, cancellationToken);

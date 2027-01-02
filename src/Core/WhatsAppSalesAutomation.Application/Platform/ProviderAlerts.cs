@@ -211,7 +211,7 @@ public class ProviderAlertService : IProviderAlertService
             {
                 var sent = await _tenantNotifier.NotifyAsync(new TenantNotificationRequest(
                     notifyTenant, TenantNotificationKind.WhatsAppPaymentBlocked, null, alert.Id.ToString(),
-                    "WhatsApp cannot send your messages: Meta payment is not set up",
+                    "Meta stopped your messages: payment needed",
                     WhatsAppPaymentHelp.Blocked,
                     AlsoWhatsApp: true, PlainTextFallback: true,
                     WhatsAppBody: "Your WhatsApp messages are not going out because Meta needs a payment method on your WhatsApp Business Account. Open your AiSaarthi dashboard for the steps."),
@@ -322,8 +322,8 @@ public class ProviderAlertService : IProviderAlertService
     private static (string Title, string Detail) Words(string provider, string kind) => kind switch
     {
         ProviderAlertKinds.PaymentBlocked => (
-            "Meta cannot send WhatsApp messages: payment method is missing",
-            "Meta will not send messages from this WhatsApp Business Account until a payment method is added or its credit is topped up. Campaign and inbox messages are not going out. " + WhatsAppPaymentHelp.NextStep),
+            "Meta stopped WhatsApp messages: payment needed",
+            "Meta refused to send because this WhatsApp Business Account has no funds or payment method. Campaign and inbox messages are not going out. " + WhatsAppPaymentHelp.NextStep),
         _ => (
             $"{provider} has run out of credit. AI features are not working.",
             $"{provider} is refusing requests because its account has no credit left. Customers get a fallback reply and chats move to your team until credit is added. Add credit in the {provider} billing page, then this alert closes by itself.")
